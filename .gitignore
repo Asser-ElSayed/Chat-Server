@@ -1,0 +1,24 @@
+# .NET build and test output
+**/bin/
+**/obj/
+TestResults/
+**/TestResults/
+*.trx
+*.coverage
+*.coveragexml
+
+# Local IDE settings
+.vs/
+*.user
+*.suo
+
+# Local secrets and configuration
+.env
+.env.*
+!.env.example
+**/appsettings.Local.json
+
+# Local logs and OS files
+*.log
+Thumbs.db
+.DS_Store
