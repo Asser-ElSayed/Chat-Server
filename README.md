@@ -2,7 +2,6 @@
 
 A planned real-time chat backend for private rooms, built around a simple idea: **messages should stay safe, stay in order, and remain recoverable after a disconnect.**
 
-> **Project status: folder scaffold and documentation only.** No application code, .NET projects, database, containers, or tests have been implemented. Everything below describes the intended system.
 
 ## Overview
 
