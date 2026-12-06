@@ -2,7 +2,9 @@
 
 A planned real-time chat backend for private rooms, built around a simple idea: **messages should stay safe, stay in order, and remain recoverable after a disconnect.**
 
-> **Project status: folder scaffold and documentation only.** No application code, .NET projects, database, containers, or tests have been implemented. Everything below describes the intended system.
+> **Project status: Phase 1 foundation implemented.** The solution, PostgreSQL schema, initial migration, error handling, structured logging, and database health endpoint are in place. Authentication, room operations, live messaging, and recovery below describe later phases.
+
+See the [Phase 1 handoff](Docs/Phase-1.md) for the implementation checklist, schema decisions, and verification commands.
 
 ## Overview
 
@@ -90,7 +92,7 @@ flowchart TD
 
 | Technology | Purpose |
 | --- | --- |
-| C# / .NET 8 or later | Language and application platform |
+| C# / .NET 10 | Language and application platform (the plan allows .NET 8 or later) |
 | ASP.NET Core Web API | Authentication, rooms, membership, and history endpoints |
 | SignalR | Live messaging and reconnect calls |
 | PostgreSQL | Durable storage, transactions, and uniqueness rules |
@@ -106,8 +108,14 @@ flowchart TD
 Reliable Chat Server/
 |-- README.md
 |-- .gitignore
+|-- ReliableChat.sln
+|-- global.json
+|-- docker-compose.yml
+|-- .env.example
+|-- .config/dotnet-tools.json
 |-- Docs/
-|   `-- Planning Document.pdf
+|   |-- Planning Document.pdf
+|   `-- Phase-1.md
 |-- src/
 |   `-- ReliableChatServer/
 |       |-- Controllers/
@@ -125,8 +133,13 @@ Reliable Chat Server/
 |       |-- Middleware/
 |       |-- Validators/
 |       |-- Constants/
+|       |-- Exceptions/
+|       |-- Health/
 |       |-- Options/
-|       `-- Migrations/
+|       |-- Migrations/
+|       |-- Program.cs
+|       |-- appsettings.json
+|       `-- ReliableChatServer.csproj
 |-- tests/
 |   |-- ReliableChatServer.UnitTests/
 |   `-- ReliableChatServer.IntegrationTests/
@@ -134,7 +147,7 @@ Reliable Chat Server/
     `-- ReliableChatServer.DemoClient/
 ```
 
-Empty folders contain a `.gitkeep` placeholder so they appear when the repository is cloned. Remove each placeholder when real files are added to its folder.
+Folders reserved for later phases contain a `.gitkeep` placeholder so they appear when the repository is cloned.
 
 | Folder | Intended contents |
 | --- | --- |
@@ -147,17 +160,19 @@ Empty folders contain a `.gitkeep` placeholder so they appear when the repositor
 | `Services/Interfaces/` | Contracts for authentication, tokens, rooms, room access, messaging, and synchronization |
 | `Services/Implementations/` | Implementations of those service contracts |
 | `Middleware/` | Shared HTTP error handling |
+| `Exceptions/` | Not-found, forbidden, conflict, and validation errors |
+| `Health/` | PostgreSQL connectivity and migration readiness check |
 | `Validators/` | Request validation rules |
 | `Constants/` | Shared names such as SignalR events |
 | `Options/` | Typed JWT and chat settings |
-| `Migrations/` | Future EF Core schema migrations |
+| `Migrations/` | Initial EF Core migration and model snapshot; add later schema changes here |
 | `tests/ReliableChatServer.UnitTests/` | Focused tests for service and validation behavior |
 | `tests/ReliableChatServer.IntegrationTests/` | Database, API, live messaging, concurrency, and recovery tests |
 | `tools/ReliableChatServer.DemoClient/` | Console clients and the scripted Alice/Bob demo |
 
 ## Planned delivery stages
 
-- [ ] **1. Foundation:** create .NET projects, database mappings, constraints, and local database setup.
+- [x] **1. Foundation:** create .NET projects, database mappings, constraints, and local database setup.
 - [ ] **2. Identity and rooms:** registration, login, JWT validation, room ownership, and membership checks.
 - [ ] **3. Live messaging:** room subscriptions, transactional saves, ACKs, broadcasts, and history.
 - [ ] **4. Reliability:** safe retries, concurrent-send ordering, and failure scenarios.
@@ -166,7 +181,64 @@ Empty folders contain a `.gitkeep` placeholder so they appear when the repositor
 
 ## Running the project
 
-**There is nothing to build or run yet.** This repository currently provides the folder layout and project explanation. Solution files, project files, application settings, Docker Compose configuration, migrations, and executable code will be added during implementation. Setup and run commands should be documented when those files exist.
+Prerequisites: **.NET 10 SDK** (see `global.json`), **Docker Desktop with Linux containers**, and Docker Compose. Run commands from the repository root.
+
+1. Copy `.env.example` to `.env` and replace `POSTGRES_PASSWORD` with a local password. `.env` is ignored by Git.
+2. Start PostgreSQL:
+
+   ```sh
+   docker compose up -d --wait
+   ```
+
+3. Store the API connection string in development user-secrets, using the **same database, username, password, and host port as `.env`**:
+
+   ```sh
+   dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=reliablechat;Username=reliablechat;Password=<your-local-password>" --project src/ReliableChatServer
+   ```
+
+4. Restore and run:
+
+   ```sh
+   dotnet tool restore
+   dotnet restore ReliableChat.sln
+   dotnet build ReliableChat.sln --no-restore
+   dotnet run --project src/ReliableChatServer --launch-profile http
+   ```
+
+5. Open [http://localhost:5241/health](http://localhost:5241/health). Expect **HTTP 200** and `Healthy`. Development startup applies the initial migration automatically. An unavailable database or pending migrations makes health return **503**.
+
+**Compose currently runs PostgreSQL only.** The API runs on the host, so its connection string uses `localhost`, not the Compose service name. Redis belongs to the later stretch goal.
+
+`.env` configures Compose; the API reads user-secrets or the environment variable `ConnectionStrings__DefaultConnection`. It does not automatically load `.env`. No credentials are committed in appsettings.
+
+### Verify Phase 1
+
+With Docker running:
+
+```sh
+dotnet test ReliableChat.sln
+dotnet ef migrations has-pending-model-changes --project src/ReliableChatServer
+docker compose config --quiet
+docker compose ps
+```
+
+Integration tests start their own disposable PostgreSQL container using Testcontainers and apply the checked-in migration through application startup. They do not use or reset your Compose database. Tests fail if Docker is unavailable; they are not silently skipped.
+
+For unit tests alone:
+
+```sh
+dotnet test tests/ReliableChatServer.UnitTests
+```
+
+Outside Development, migrations must be applied explicitly before serving traffic:
+
+```sh
+dotnet ef database update --project src/ReliableChatServer
+```
+
+Provide the connection string through your deployment's environment or secret store. See [Microsoft's migration guidance](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying) for deployment options.
+
+Stop the local database with `docker compose down`. Its named volume retains data. Changing the password in `.env` after the volume is initialized does not change the existing database password; keep credentials aligned or update the database role deliberately.
 
 ## MVP boundaries
 
