@@ -2,9 +2,6 @@
 
 A planned real-time chat backend for private rooms, built around a simple idea: **messages should stay safe, stay in order, and remain recoverable after a disconnect.**
 
-> **Project status: Phase 1 foundation implemented.** The solution, PostgreSQL schema, initial migration, error handling, structured logging, and database health endpoint are in place. Authentication, room operations, live messaging, and recovery below describe later phases.
-
-See the [Phase 1 handoff](Docs/Phase-1.md) for the implementation checklist, schema decisions, and verification commands.
 
 ## Overview
 
