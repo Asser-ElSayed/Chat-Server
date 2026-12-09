@@ -56,6 +56,7 @@ builder.Services.AddScoped<IPasswordHasher<ReliableChatServer.Models.User>,
     PasswordHasher<ReliableChatServer.Models.User>>();
 
 // Authentication
+builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services
 .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 .AddJwtBearer(options =>
