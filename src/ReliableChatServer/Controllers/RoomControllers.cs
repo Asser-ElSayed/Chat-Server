@@ -20,24 +20,19 @@ CancellationToken cancellationToken)
 var userId = User.GetUserId();
 
     var room = await roomService.CreateRoomAsync(
-        userId,
-        request,
-        cancellationToken);
+        userId, request, cancellationToken);
 
-    return CreatedAtAction(
-        nameof(GetMyRooms),
-        room);
+    return Ok(room);
 }
 
-[HttpGet("my")]
+[HttpGet]
 public async Task<IActionResult> GetMyRooms(
     CancellationToken cancellationToken)
 {
     var userId = User.GetUserId();
 
     var rooms = await roomService.GetUserRoomsAsync(
-        userId,
-        cancellationToken);
+        userId, cancellationToken);
 
     return Ok(rooms);
 }
@@ -51,27 +46,21 @@ public async Task<IActionResult> AddMember(
     var userId = User.GetUserId();
 
     await roomService.AddMemberAsync(
-        userId,
-        roomId,
-        request,
-        cancellationToken);
+        userId, roomId, request, cancellationToken);
 
     return NoContent();
 }
 
-[HttpDelete("{roomId:guid}/members/{memberId:guid}")]
+[HttpDelete("{roomId:guid}/members/{userId:guid}")]
 public async Task<IActionResult> RemoveMember(
     Guid roomId,
-    Guid memberId,
+    Guid userId,
     CancellationToken cancellationToken)
 {
-    var userId = User.GetUserId();
+    var callerId = User.GetUserId();
 
     await roomService.RemoveMemberAsync(
-        userId,
-        roomId,
-        memberId,
-        cancellationToken);
+        callerId, roomId, userId, cancellationToken);
 
     return NoContent();
 }

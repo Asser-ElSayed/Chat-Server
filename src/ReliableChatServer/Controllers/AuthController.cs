@@ -8,36 +8,34 @@ namespace ReliableChatServer.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public sealed class AuthController : ControllerBase
+public sealed class AuthController(IAuthService authService) : ControllerBase
 {
-private readonly IAuthService _authService;
-
-public AuthController(IAuthService authService)
-{
-    _authService = authService;
-}
-
+[AllowAnonymous]
 [HttpPost("register")]
 public async Task<ActionResult<AuthResponse>> Register(
-    RegisterRequest request,
-    CancellationToken cancellationToken)
+RegisterRequest request,
+CancellationToken cancellationToken)
 {
-    var response = await _authService.RegisterAsync(
-        request, cancellationToken);
+var response = await authService.RegisterAsync(
+request, cancellationToken);
 
     return Ok(response);
 }
 
+[AllowAnonymous]
 [HttpPost("login")]
 public async Task<ActionResult<AuthResponse>> Login(
     LoginRequest request,
     CancellationToken cancellationToken)
 {
-    var response = await _authService.LoginAsync(
+    var response = await authService.LoginAsync(
         request, cancellationToken);
 
     if (response is null)
-        return Unauthorized(new { message = "Invalid username/email or password." });
+        return Unauthorized(new
+        {
+            message = "Invalid username/email or password."
+        });
 
     return Ok(response);
 }
@@ -47,7 +45,6 @@ public async Task<ActionResult<AuthResponse>> Login(
 public IActionResult GetCurrentUser()
 {
     var userId = User.GetUserId();
-
     return Ok(new { userId });
 }
 }
