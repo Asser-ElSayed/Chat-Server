@@ -1,3 +1,4 @@
+using ReliableChatServer.Extensions;
 using System.Diagnostics;
 using System.Text;
 using FluentValidation;
@@ -75,6 +76,7 @@ ValidIssuer = jwtOptions.Issuer,
 
         ClockSkew = TimeSpan.FromSeconds(30)
     };
+    options.Events = ChatHubJwtBearerEvents.Create();
 });
 builder.Services.AddAuthorization();
 
