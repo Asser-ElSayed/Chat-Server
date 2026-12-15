@@ -91,6 +91,8 @@ builder.Services.AddSingleton<IConnectionTracker, ConnectionTracker>();
 builder.Services.AddOptions<ChatOptions>().BindConfiguration(ChatOptions.SectionName)
     .Validate(options => options.MaxMessageLength > 0 && options.MaxMessageLength <= StorageLimits.MessageContent,
         "Chat:MaxMessageLength must be positive and no greater than the schema content limit.")
+    .Validate(options => options.PageSize > 0 && options.MaxPageSize > 0 && options.PageSize <= options.MaxPageSize,
+        "Chat page sizes must be positive and PageSize must not exceed MaxPageSize.")
     .ValidateOnStart();
 builder.Services.AddProblemDetails();
 

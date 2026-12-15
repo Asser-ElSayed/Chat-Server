@@ -4,10 +4,12 @@ using ReliableChatServer.DTOs.Messages;
 using ReliableChatServer.Exceptions;
 using ReliableChatServer.Models;
 using ReliableChatServer.Services.Interfaces;
+using Microsoft.Extensions.Options;
+using ReliableChatServer.Options;
 
 namespace ReliableChatServer.Services.Implementations;
 
-public sealed class MessageService(AppDbContext database, IRoomAccessService access) : IMessageService
+public sealed class MessageService(AppDbContext database, IRoomAccessService access, IOptions<ChatOptions> options) : IMessageService
 {
     public async Task<SendAck> SendAsync(Guid userId, SendMessageRequest request,
         CancellationToken cancellationToken = default)
@@ -41,6 +43,22 @@ public sealed class MessageService(AppDbContext database, IRoomAccessService acc
             ?? throw new NotFoundException("Message was not found.");
         await access.EnsureMemberAsync(message.RoomId, userId, cancellationToken);
         return message;
+    }
+
+    public async Task<IReadOnlyList<MessageDto>> GetHistoryAsync(Guid roomId, Guid userId, long afterSequence = 0,
+        int? limit = null, CancellationToken cancellationToken = default)
+    {
+        await access.EnsureMemberAsync(roomId, userId, cancellationToken);
+        if (afterSequence < 0 || limit is <= 0)
+            throw new ValidationException(new Dictionary<string, string[]>
+            {
+                ["Cursor"] = ["afterSequence must be non-negative and limit must be positive."]
+            });
+        var pageSize = Math.Min(limit ?? options.Value.PageSize, options.Value.MaxPageSize);
+        return await Project(database.Messages.AsNoTracking()
+                .Where(x => x.RoomId == roomId && x.SequenceNumber > afterSequence)
+                .OrderBy(x => x.SequenceNumber).Take(pageSize))
+            .ToListAsync(cancellationToken);
     }
 
     private static IQueryable<MessageDto> Project(IQueryable<Message> query) => query.Select(x => new MessageDto(
