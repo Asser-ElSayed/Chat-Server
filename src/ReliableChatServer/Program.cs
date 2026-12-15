@@ -12,6 +12,8 @@ using ReliableChatServer.Middleware;
 using ReliableChatServer.Options;
 using ReliableChatServer.Services.Implementations;
 using ReliableChatServer.Services.Interfaces;
+using ReliableChatServer.Constants;
+using ReliableChatServer.Hubs;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -83,6 +85,7 @@ ValidIssuer = jwtOptions.Issuer,
 builder.Services.AddAuthorization();
 
 builder.Services.AddControllers();
+builder.Services.AddSignalR();
 builder.Services.AddProblemDetails();
 
 builder.Services.AddValidatorsFromAssemblyContaining<AppDbContext>();
@@ -133,6 +136,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<ChatHub>(SignalREvents.HubPath);
 
 app.MapHealthChecks("/health");
 
