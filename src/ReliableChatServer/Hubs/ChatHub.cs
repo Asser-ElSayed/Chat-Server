@@ -14,10 +14,12 @@ namespace ReliableChatServer.Hubs;
 
 [Authorize]
 public sealed class ChatHub(AppDbContext database, IRoomAccessService access, IConnectionTracker tracker,
-    IMessageService messages, IOptions<ChatOptions> options, ILogger<ChatHub> logger) : Hub<IChatClient>
+    IMessageService messages, ISyncService sync, IOptions<ChatOptions> options, ILogger<ChatHub> logger) : Hub<IChatClient>
 {
     [HubMethodName(SignalREvents.JoinRoom)]
-    public Task<JoinRoomResult> JoinRoom(Guid roomId) => HubErrors.ExecuteAsync(async () =>
+    public Task<JoinRoomResult> JoinRoom(Guid roomId) => HubErrors.ExecuteAsync(() => SubscribeAsync(roomId), logger);
+
+    private async Task<JoinRoomResult> SubscribeAsync(Guid roomId)
     {
         var userId = Context.User!.GetUserId();
         await access.EnsureMemberAsync(roomId, userId, Context.ConnectionAborted);
@@ -29,6 +31,17 @@ public sealed class ChatHub(AppDbContext database, IRoomAccessService access, IC
         var lastSequence = await database.Rooms.Where(x => x.Id == roomId)
             .Select(x => x.LastSequenceNumber).SingleAsync(Context.ConnectionAborted);
         return new JoinRoomResult(lastSequence);
+    }
+
+    [HubMethodName(SignalREvents.Reconnect)]
+    public Task<CatchUpPage> Reconnect(Guid roomId, long lastSequence) => HubErrors.ExecuteAsync(async () =>
+    {
+        if (lastSequence < 0)
+            throw new ValidationException(new Dictionary<string, string[]> { ["LastSequence"] = ["Must be non-negative."] });
+        // Subscribe before querying: messages committed during catch-up arrive live, in history, or both.
+        await SubscribeAsync(roomId);
+        return await sync.GetMissedMessagesAsync(roomId, Context.User!.GetUserId(), lastSequence,
+            options.Value.PageSize, Context.ConnectionAborted);
     }, logger);
 
     [HubMethodName(SignalREvents.LeaveRoom)]
