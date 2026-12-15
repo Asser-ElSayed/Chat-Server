@@ -1,0 +1,48 @@
+using Microsoft.EntityFrameworkCore;
+using ReliableChatServer.Data;
+using ReliableChatServer.DTOs.Messages;
+using ReliableChatServer.Exceptions;
+using ReliableChatServer.Models;
+using ReliableChatServer.Services.Interfaces;
+
+namespace ReliableChatServer.Services.Implementations;
+
+public sealed class MessageService(AppDbContext database, IRoomAccessService access) : IMessageService
+{
+    public async Task<SendAck> SendAsync(Guid userId, SendMessageRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await access.EnsureMemberAsync(request.RoomId, userId, cancellationToken);
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        // Materialize before Single: composing LINQ SingleAsync over UPDATE ... RETURNING is invalid SQL.
+        var sequences = await database.Database.SqlQuery<long>($"""
+            UPDATE "Rooms" SET "LastSequenceNumber" = "LastSequenceNumber" + 1
+            WHERE "Id" = {request.RoomId}
+            RETURNING "LastSequenceNumber" AS "Value"
+            """).ToListAsync(cancellationToken);
+        if (sequences.Count == 0)
+            throw new NotFoundException("Room was not found.");
+        var message = new Message
+        {
+            RoomId = request.RoomId, SenderId = userId, ClientMessageId = request.ClientMessageId,
+            SequenceNumber = sequences.Single(), Content = request.Content
+        };
+        database.Messages.Add(message);
+        await database.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new SendAck(message.Id, message.SequenceNumber, message.CreatedAt, false);
+    }
+
+    public async Task<MessageDto> GetMessageAsync(Guid userId, Guid messageId,
+        CancellationToken cancellationToken = default)
+    {
+        var message = await Project(database.Messages.AsNoTracking().Where(x => x.Id == messageId))
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new NotFoundException("Message was not found.");
+        await access.EnsureMemberAsync(message.RoomId, userId, cancellationToken);
+        return message;
+    }
+
+    private static IQueryable<MessageDto> Project(IQueryable<Message> query) => query.Select(x => new MessageDto(
+        x.Id, x.RoomId, x.SenderId, x.Sender.Username, x.SequenceNumber, x.ClientMessageId, x.Content, x.CreatedAt));
+}
