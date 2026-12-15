@@ -29,14 +29,21 @@ public sealed class ChatHub(AppDbContext database, IRoomAccessService access, IC
         var lastSequence = await database.Rooms.Where(x => x.Id == roomId)
             .Select(x => x.LastSequenceNumber).SingleAsync(Context.ConnectionAborted);
         return new JoinRoomResult(lastSequence);
-    });
+    }, logger);
 
     [HubMethodName(SignalREvents.LeaveRoom)]
     public async Task LeaveRoom(Guid roomId)
     {
-        using var roomLock = await tracker.LockRoomAsync(roomId, Context.ConnectionAborted);
-        await Groups.RemoveFromGroupAsync(Context.ConnectionId, SignalREvents.GroupName(roomId), Context.ConnectionAborted);
-        tracker.Untrack(Context.User!.GetUserId(), roomId, Context.ConnectionId);
+        await HubErrors.ExecuteAsync(async () =>
+        {
+            var userId = Context.User!.GetUserId();
+            if (!tracker.GetConnections(userId, roomId).Contains(Context.ConnectionId))
+                return true;
+            using var roomLock = await tracker.LockRoomAsync(roomId, Context.ConnectionAborted);
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, SignalREvents.GroupName(roomId), Context.ConnectionAborted);
+            tracker.Untrack(userId, roomId, Context.ConnectionId);
+            return true;
+        }, logger);
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
@@ -56,9 +63,11 @@ public sealed class ChatHub(AppDbContext database, IRoomAccessService access, IC
             });
         var userId = Context.User!.GetUserId();
         var ack = await messages.SendAsync(userId, request, Context.ConnectionAborted);
-        var message = await messages.GetMessageAsync(userId, ack.MessageId, Context.ConnectionAborted);
         try
         {
+            // Always reload and broadcast the stored row, including duplicate retries.
+            // Everything after durable save is best effort; a failed push must not suppress its ACK.
+            var message = await messages.GetMessageAsync(userId, ack.MessageId, Context.ConnectionAborted);
             await Clients.Group(SignalREvents.GroupName(request.RoomId)).ReceiveMessage(message);
         }
         catch (Exception exception)
@@ -67,5 +76,5 @@ public sealed class ChatHub(AppDbContext database, IRoomAccessService access, IC
             logger.LogWarning(exception, "Live broadcast failed for saved message {MessageId}", ack.MessageId);
         }
         return ack;
-    });
+    }, logger);
 }
