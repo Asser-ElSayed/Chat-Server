@@ -19,3 +19,12 @@ Method failures return `HubException` with one of the following codes, defined i
 | `INTERNAL_ERROR` | Unexpected server failure; details are logged only on the server |
 
 Errors during authentication/connection establishment follow HTTP/SignalR authentication behavior. A live-broadcast failure after a committed save is logged and does not undo or suppress the saved message's ACK.
+
+## Ordering and failure verification
+
+- `ConcurrentOrderingTests` runs fifty parallel PostgreSQL sends twenty times per suite run. It verifies sequences `1..50`, unique ACK IDs, and the stored room counter.
+- `LiveOrderEquivalenceTests` sends twenty messages per connected user concurrently. Both test conversations apply the planned sequence-buffering rules and must match each other and REST history exactly. This verifies the logical order; network arrival order itself is not guaranteed.
+- `MessageFaultTests` discards an ACK and retries, injects a test-only exception immediately before transaction commit, and simulates a committed save that never reached broadcasting. It verifies one stored row per logical message and no counter gap after rollback.
+- The concurrent-retry test uses a test-only SQL barrier so all fifty requests pass the initial missing-message lookup before any counter update executes. This forces the unique-violation recovery path.
+
+Fault injectors and reference client ordering logic exist only in the test project. The production client and its persistent gap-recovery behavior remain later Phase 5 work.
