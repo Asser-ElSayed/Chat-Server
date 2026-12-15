@@ -2,7 +2,7 @@
 
 A planned real-time chat backend for private rooms, built around a simple idea: **messages should stay safe, stay in order, and remain recoverable after a disconnect.**
 
-> **Project status: Phases 1-3 implemented.** Authentication, private rooms, membership controls, live SignalR messaging, transactional message ordering, and paged history are available. Safe retries and reconnect recovery remain planned for Phases 4-5.
+> **Project status: Phases 1-4 implemented.** Authentication, private rooms, live messaging, transactional ordering, safe retries, and paged history are available. Reconnect recovery is Phase 5 work.
 
 
 ## Overview
@@ -174,7 +174,7 @@ Folders reserved for later phases contain a `.gitkeep` placeholder so they appea
 - [x] **1. Foundation:** create .NET projects, database mappings, constraints, and local database setup.
 - [x] **2. Identity and rooms:** registration, login, JWT validation, room ownership, and membership checks.
 - [x] **3. Live messaging:** room subscriptions, transactional saves, ACKs, broadcasts, and history.
-- [ ] **4. Reliability:** safe retries, concurrent-send ordering, and failure scenarios.
+- [x] **4. Reliability:** safe retries, concurrent-send ordering, and failure scenarios.
 - [ ] **5. Recovery:** paged catch-up, client buffering, duplicate filtering, and gap recovery.
 - [ ] **6. Demo and delivery:** scripted acceptance scenario, final verification, and optional multi-instance Redis support.
 
@@ -248,9 +248,11 @@ Stop the local database with `docker compose down`. Its named volume retains dat
 - **SendMessage({ roomId, clientMessageId, content }):** saves the message and room sequence in one transaction, broadcasts `ReceiveMessage` to subscribed members including the sender, and returns `{ messageId, sequenceNumber, createdAt, duplicate }` after commit.
 - **History:** `GET /api/rooms/{roomId}/messages?afterSequence=0&limit=50`, members only. The cursor is exclusive and results are ordered by sequence.
 - **Limits:** `Chat:MaxMessageLength` defaults to 4000, `Chat:PageSize` to 50, and `Chat:MaxPageSize` to 200. Requested page sizes above the maximum are capped; non-positive limits and negative cursors are rejected.
-- **Errors:** hub domain failures use `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, and `VALIDATION_FAILED`; REST uses HTTP status codes and ProblemDetails.
+- **Errors:** hub failures use `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `VALIDATION_FAILED`, or `INTERNAL_ERROR`; REST uses HTTP status codes and ProblemDetails.
 
-This phase allocates ordered positions in PostgreSQL; concurrent socket pushes can still arrive out of order. The later client ordering engine will reorder them. Retry deduplication and `Reconnect` are not implemented yet; reuse of a client message ID currently hits the database uniqueness constraint. A live broadcast is best effort and its failure does not undo a committed message.
+Retry the same logical message using the same `clientMessageId`. The server returns the original ID, sequence, and timestamp with `duplicate = true`, saves no extra row, and re-broadcasts the stored content. Concurrent retries are resolved by the database retry-identity index. A live broadcast is best effort and its failure does not undo a committed message.
+
+Concurrent socket pushes can arrive out of order or more than once. Clients must buffer by sequence and drop already-applied positions. The test reference client verifies these rules; the production client ordering engine and `Reconnect` remain Phase 5 work. See [message reliability and verification](Docs/Message-Reliability.md).
 
 The [Phase 2-3 handoff](Docs/Phase-2-3.md) maps the seven GitHub issues to their implementation and tests.
 
