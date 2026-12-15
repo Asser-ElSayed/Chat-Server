@@ -6,11 +6,15 @@ using ReliableChatServer.Data;
 using ReliableChatServer.DTOs.Messages;
 using ReliableChatServer.Extensions;
 using ReliableChatServer.Services.Interfaces;
+using Microsoft.Extensions.Options;
+using ReliableChatServer.Options;
+using ReliableChatServer.Exceptions;
 
 namespace ReliableChatServer.Hubs;
 
 [Authorize]
-public sealed class ChatHub(AppDbContext database, IRoomAccessService access, IConnectionTracker tracker) : Hub<IChatClient>
+public sealed class ChatHub(AppDbContext database, IRoomAccessService access, IConnectionTracker tracker,
+    IMessageService messages, IOptions<ChatOptions> options, ILogger<ChatHub> logger) : Hub<IChatClient>
 {
     [HubMethodName(SignalREvents.JoinRoom)]
     public Task<JoinRoomResult> JoinRoom(Guid roomId) => HubErrors.ExecuteAsync(async () =>
@@ -40,4 +44,28 @@ public sealed class ChatHub(AppDbContext database, IRoomAccessService access, IC
         tracker.RemoveConnection(Context.ConnectionId);
         await base.OnDisconnectedAsync(exception);
     }
+
+    [HubMethodName(SignalREvents.SendMessage)]
+    public Task<SendAck> SendMessage(SendMessageRequest? request) => HubErrors.ExecuteAsync(async () =>
+    {
+        if (request is null || request.RoomId == Guid.Empty || request.ClientMessageId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(request.Content) || request.Content.Length > options.Value.MaxMessageLength)
+            throw new ValidationException(new Dictionary<string, string[]>
+            {
+                ["Message"] = ["Room and client message IDs are required; content must be non-empty and within the configured limit."]
+            });
+        var userId = Context.User!.GetUserId();
+        var ack = await messages.SendAsync(userId, request, Context.ConnectionAborted);
+        var message = await messages.GetMessageAsync(userId, ack.MessageId, Context.ConnectionAborted);
+        try
+        {
+            await Clients.Group(SignalREvents.GroupName(request.RoomId)).ReceiveMessage(message);
+        }
+        catch (Exception exception)
+        {
+            // Persistence succeeded. A failed live push must not turn a durable save into a failed ACK.
+            logger.LogWarning(exception, "Live broadcast failed for saved message {MessageId}", ack.MessageId);
+        }
+        return ack;
+    });
 }
