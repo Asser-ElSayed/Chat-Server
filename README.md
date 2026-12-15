@@ -237,6 +237,26 @@ Provide the connection string through your deployment's environment or secret st
 
 Stop the local database with `docker compose down`. Its named volume retains data. Changing the password in `.env` after the volume is initialized does not change the existing database password; keep credentials aligned or update the database role deliberately.
 
+## Automated testing with GitHub Actions
+
+The [CI workflow](.github/workflows/ci.yml) runs on **every push to any branch or tag** and on pull requests when opened, reopened, or updated. It can also be started manually from the repository's **Actions** tab.
+
+- **Build:** installs the SDK from `global.json`, restores dependencies, and builds the full solution in Release mode.
+- **Configuration check:** verifies Docker availability and validates Compose using `.env.example`.
+- **Tests:** runs all unit and integration tests. Testcontainers provides a disposable PostgreSQL database; no GitHub secrets or local user-secrets are required.
+- **Reports:** saves TRX test results and Cobertura coverage files in a `test-results` artifact for 14 days, including reports produced before a test failure.
+- **Failure handling:** a build or test failure marks the workflow as failed. The job has a 20-minute timeout.
+
+Commit and push the workflow to activate push checks. To require passing tests before merging, configure a GitHub branch ruleset to require the **Build and test** status check after its first run.
+
+To run the same build and tests locally with Docker running:
+
+```sh
+dotnet restore ReliableChat.sln
+dotnet build ReliableChat.sln --configuration Release --no-restore
+dotnet test ReliableChat.sln --configuration Release --no-build --no-restore --logger trx --collect "XPlat Code Coverage" --results-directory TestResults
+```
+
 ## MVP boundaries
 
 - **Included in the plan:** private rooms, authentication, persistent live messages, safe retries, ordering, recovery, and a console demo.
