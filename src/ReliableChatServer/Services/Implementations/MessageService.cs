@@ -6,6 +6,7 @@ using ReliableChatServer.Models;
 using ReliableChatServer.Services.Interfaces;
 using Microsoft.Extensions.Options;
 using ReliableChatServer.Options;
+using Npgsql;
 
 namespace ReliableChatServer.Services.Implementations;
 
@@ -39,8 +40,27 @@ public sealed class MessageService(AppDbContext database, IRoomAccessService acc
             CreatedAt = new DateTime(now.Ticks - now.Ticks % 10, DateTimeKind.Utc)
         };
         database.Messages.Add(message);
-        await database.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        try
+        {
+            await database.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_Messages_RoomId_SenderId_ClientMessageId"
+        })
+        {
+            // Another request committed this logical message after our initial lookup.
+            // Roll back the counter increment and detach the failed insert before reading its winner.
+            await transaction.RollbackAsync(cancellationToken);
+            await transaction.DisposeAsync();
+            database.ChangeTracker.Clear();
+            var winner = await FindAsync(request.RoomId, userId, request.ClientMessageId, cancellationToken);
+            if (winner is null)
+                throw;
+            return ToAck(winner, duplicate: true);
+        }
         return ToAck(message, duplicate: false);
     }
 
