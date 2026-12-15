@@ -1,12 +1,13 @@
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.AspNetCore.Mvc.Testing;
 using ReliableChatServer.Constants;
 
 namespace ReliableChatServer.IntegrationTests;
 
 internal static class HubTestClient
 {
-    public static HubConnection Create(ChatApplicationFactory application, string? token)
+    public static HubConnection Create(WebApplicationFactory<Program> application, string? token)
     {
         var url = "http://localhost" + SignalREvents.HubPath;
         if (token is not null)
