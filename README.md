@@ -2,6 +2,8 @@
 
 A planned real-time chat backend for private rooms, built around a simple idea: **messages should stay safe, stay in order, and remain recoverable after a disconnect.**
 
+> **Project status: Phases 1-3 implemented.** Authentication, private rooms, membership controls, live SignalR messaging, transactional message ordering, and paged history are available. Safe retries and reconnect recovery remain planned for Phases 4-5.
+
 
 ## Overview
 
@@ -170,8 +172,8 @@ Folders reserved for later phases contain a `.gitkeep` placeholder so they appea
 ## Planned delivery stages
 
 - [x] **1. Foundation:** create .NET projects, database mappings, constraints, and local database setup.
-- [ ] **2. Identity and rooms:** registration, login, JWT validation, room ownership, and membership checks.
-- [ ] **3. Live messaging:** room subscriptions, transactional saves, ACKs, broadcasts, and history.
+- [x] **2. Identity and rooms:** registration, login, JWT validation, room ownership, and membership checks.
+- [x] **3. Live messaging:** room subscriptions, transactional saves, ACKs, broadcasts, and history.
 - [ ] **4. Reliability:** safe retries, concurrent-send ordering, and failure scenarios.
 - [ ] **5. Recovery:** paged catch-up, client buffering, duplicate filtering, and gap recovery.
 - [ ] **6. Demo and delivery:** scripted acceptance scenario, final verification, and optional multi-instance Redis support.
@@ -191,6 +193,7 @@ Prerequisites: **.NET 10 SDK** (see `global.json`), **Docker Desktop with Linux 
 
    ```sh
    dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=reliablechat;Username=reliablechat;Password=<your-local-password>" --project src/ReliableChatServer
+   dotnet user-secrets set "Jwt:SigningKey" "<your-random-signing-key-at-least-32-bytes>" --project src/ReliableChatServer
    ```
 
 4. Restore and run:
@@ -236,6 +239,20 @@ dotnet ef database update --project src/ReliableChatServer
 Provide the connection string through your deployment's environment or secret store. See [Microsoft's migration guidance](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying) for deployment options.
 
 Stop the local database with `docker compose down`. Its named volume retains data. Changing the password in `.env` after the volume is initialized does not change the existing database password; keep credentials aligned or update the database role deliberately.
+
+## Live messaging API (Phase 3)
+
+- **Connect:** `/hubs/chat`, authenticated with a JWT bearer token or hub-scoped `access_token` query parameter. REST accepts bearer headers only.
+- **JoinRoom(roomId):** checks membership, subscribes the socket, and returns the latest room sequence number.
+- **LeaveRoom(roomId):** unsubscribes this socket. Removing a member over REST evicts all of their subscribed sockets immediately.
+- **SendMessage({ roomId, clientMessageId, content }):** saves the message and room sequence in one transaction, broadcasts `ReceiveMessage` to subscribed members including the sender, and returns `{ messageId, sequenceNumber, createdAt, duplicate }` after commit.
+- **History:** `GET /api/rooms/{roomId}/messages?afterSequence=0&limit=50`, members only. The cursor is exclusive and results are ordered by sequence.
+- **Limits:** `Chat:MaxMessageLength` defaults to 4000, `Chat:PageSize` to 50, and `Chat:MaxPageSize` to 200. Requested page sizes above the maximum are capped; non-positive limits and negative cursors are rejected.
+- **Errors:** hub domain failures use `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, and `VALIDATION_FAILED`; REST uses HTTP status codes and ProblemDetails.
+
+This phase allocates ordered positions in PostgreSQL; concurrent socket pushes can still arrive out of order. The later client ordering engine will reorder them. Retry deduplication and `Reconnect` are not implemented yet; reuse of a client message ID currently hits the database uniqueness constraint. A live broadcast is best effort and its failure does not undo a committed message.
+
+The [Phase 2-3 handoff](Docs/Phase-2-3.md) maps the seven GitHub issues to their implementation and tests.
 
 ## Automated testing with GitHub Actions
 
