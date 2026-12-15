@@ -16,6 +16,12 @@ public sealed class MessageService(AppDbContext database, IRoomAccessService acc
     {
         await access.EnsureMemberAsync(request.RoomId, userId, cancellationToken);
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        var existing = await FindAsync(request.RoomId, userId, request.ClientMessageId, cancellationToken);
+        if (existing is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return ToAck(existing, duplicate: true);
+        }
         // Materialize before Single: composing LINQ SingleAsync over UPDATE ... RETURNING is invalid SQL.
         var sequences = await database.Database.SqlQuery<long>($"""
             UPDATE "Rooms" SET "LastSequenceNumber" = "LastSequenceNumber" + 1
@@ -24,16 +30,26 @@ public sealed class MessageService(AppDbContext database, IRoomAccessService acc
             """).ToListAsync(cancellationToken);
         if (sequences.Count == 0)
             throw new NotFoundException("Room was not found.");
+        // Match PostgreSQL timestamp precision so original and retry ACKs have identical timestamps.
+        var now = DateTime.UtcNow;
         var message = new Message
         {
             RoomId = request.RoomId, SenderId = userId, ClientMessageId = request.ClientMessageId,
-            SequenceNumber = sequences.Single(), Content = request.Content
+            SequenceNumber = sequences.Single(), Content = request.Content,
+            CreatedAt = new DateTime(now.Ticks - now.Ticks % 10, DateTimeKind.Utc)
         };
         database.Messages.Add(message);
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new SendAck(message.Id, message.SequenceNumber, message.CreatedAt, false);
+        return ToAck(message, duplicate: false);
     }
+
+    private Task<Message?> FindAsync(Guid roomId, Guid userId, Guid clientMessageId, CancellationToken cancellationToken) =>
+        database.Messages.AsNoTracking().SingleOrDefaultAsync(x => x.RoomId == roomId &&
+            x.SenderId == userId && x.ClientMessageId == clientMessageId, cancellationToken);
+
+    private static SendAck ToAck(Message message, bool duplicate) =>
+        new(message.Id, message.SequenceNumber, message.CreatedAt, duplicate);
 
     public async Task<MessageDto> GetMessageAsync(Guid userId, Guid messageId,
         CancellationToken cancellationToken = default)

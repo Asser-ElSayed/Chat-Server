@@ -40,8 +40,9 @@ public sealed class MessageStorageTests(PostgresFixture fixture)
         var service = CreateService(database);
         var clientId = Guid.NewGuid();
         await service.SendAsync(owner.Id, new(room.Id, clientId, "Original"));
-        // Unique-index failure occurs after incrementing the room counter, before commit.
-        await Assert.ThrowsAsync<DbUpdateException>(() => service.SendAsync(owner.Id, new(room.Id, clientId, "Retry")));
+        // A storage length violation occurs after incrementing the counter, before commit.
+        await Assert.ThrowsAsync<DbUpdateException>(() => service.SendAsync(owner.Id,
+            new(room.Id, Guid.NewGuid(), new string('x', ReliableChatServer.Constants.StorageLimits.MessageContent + 1))));
         database.ChangeTracker.Clear();
         var next = await service.SendAsync(owner.Id, new(room.Id, Guid.NewGuid(), "Next"));
         Assert.Equal(2, next.SequenceNumber);
