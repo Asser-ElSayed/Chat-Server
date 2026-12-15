@@ -4,6 +4,8 @@ using ReliableChatServer.DTOs.Messages;
 using ReliableChatServer.Exceptions;
 using ReliableChatServer.Models;
 using ReliableChatServer.Services.Implementations;
+using Microsoft.Extensions.Options;
+using ReliableChatServer.Options;
 
 namespace ReliableChatServer.IntegrationTests;
 
@@ -18,7 +20,7 @@ public sealed class MessageStorageTests(PostgresFixture fixture)
         var secondRoom = new Room { Name = "Second", OwnerId = owner.Id };
         database.RoomMembers.Add(new RoomMember { Room = secondRoom, UserId = owner.Id });
         await database.SaveChangesAsync();
-        var service = new MessageService(database, new RoomAccessService(database));
+        var service = CreateService(database);
         var first = await service.SendAsync(owner.Id, new(firstRoom.Id, Guid.NewGuid(), "One"));
         var second = await service.SendAsync(owner.Id, new(firstRoom.Id, Guid.NewGuid(), "Two"));
         var other = await service.SendAsync(owner.Id, new(secondRoom.Id, Guid.NewGuid(), "Other"));
@@ -35,7 +37,7 @@ public sealed class MessageStorageTests(PostgresFixture fixture)
     {
         await using var database = fixture.CreateDbContext();
         var (owner, room) = await SeedAsync(database);
-        var service = new MessageService(database, new RoomAccessService(database));
+        var service = CreateService(database);
         var clientId = Guid.NewGuid();
         await service.SendAsync(owner.Id, new(room.Id, clientId, "Original"));
         // Unique-index failure occurs after incrementing the room counter, before commit.
@@ -53,7 +55,7 @@ public sealed class MessageStorageTests(PostgresFixture fixture)
     {
         await using var database = fixture.CreateDbContext();
         var (_, room) = await SeedAsync(database);
-        var service = new MessageService(database, new RoomAccessService(database));
+        var service = CreateService(database);
         await Assert.ThrowsAsync<ForbiddenException>(() => service.SendAsync(Guid.NewGuid(),
             new(room.Id, Guid.NewGuid(), "Forbidden")));
         Assert.False(await database.Messages.AnyAsync(x => x.RoomId == room.Id));
@@ -68,4 +70,7 @@ public sealed class MessageStorageTests(PostgresFixture fixture)
         await database.SaveChangesAsync();
         return (owner, room);
     }
+
+    private static MessageService CreateService(AppDbContext database) => new(database, new RoomAccessService(database),
+        Microsoft.Extensions.Options.Options.Create(new ChatOptions()));
 }
