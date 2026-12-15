@@ -4,6 +4,7 @@ using ReliableChatServer.DTOs.Rooms;
 using ReliableChatServer.Exceptions;
 using ReliableChatServer.Models;
 using ReliableChatServer.Services.Interfaces;
+using ReliableChatServer.Constants;
 
 namespace ReliableChatServer.Services.Implementations;
 
@@ -14,14 +15,14 @@ Guid callerId,
 CreateRoomRequest request,
 CancellationToken cancellationToken = default)
 {
-var name = request.Name.Trim();
+var name = request.Name?.Trim();
 
-    if (string.IsNullOrWhiteSpace(name))
+    if (string.IsNullOrWhiteSpace(name) || name.Length > StorageLimits.RoomName)
     {
         throw new ValidationException(
             new Dictionary<string, string[]>
             {
-                ["Name"] = ["Room name is required."]
+                ["Name"] = [$"Room name is required and must not exceed {StorageLimits.RoomName} characters."]
             });
     }
 
