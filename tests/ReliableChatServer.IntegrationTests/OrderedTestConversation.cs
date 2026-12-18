@@ -1,42 +1,32 @@
 using System.Threading.Channels;
+using ReliableChatServer.DemoClient;
 using ReliableChatServer.DTOs.Messages;
 
 namespace ReliableChatServer.IntegrationTests;
 
-// Test reference for the planned P5 client rules; no production reconnect client is introduced here.
+// Observe raw arrivals separately from messages applied by the shared client engine.
 internal sealed class OrderedTestConversation
 {
-    private readonly object _gate = new();
-    private readonly SortedDictionary<long, MessageDto> _buffer = new();
-    private readonly List<MessageDto> _messages = [];
     private readonly Channel<bool> _applied = Channel.CreateUnbounded<bool>();
-    private long _lastSequence;
+    private readonly RoomConversation _room;
     private int _arrivals;
 
-    public IReadOnlyList<MessageDto> Messages { get { lock (_gate) return _messages.ToArray(); } }
-    public int Arrivals { get { lock (_gate) return _arrivals; } }
+    public OrderedTestConversation() =>
+        _room = new(Guid.Empty, message => _applied.Writer.TryWrite(true), TimeProvider.System);
+
+    public IReadOnlyList<MessageDto> Messages => _room.Messages;
+    public int Arrivals => Volatile.Read(ref _arrivals);
 
     public void Receive(MessageDto message)
     {
-        lock (_gate)
-        {
-            _arrivals++;
-            if (message.SequenceNumber <= _lastSequence)
-                return;
-            _buffer.TryAdd(message.SequenceNumber, message);
-            while (_buffer.Remove(_lastSequence + 1, out var next))
-            {
-                _messages.Add(next);
-                _lastSequence++;
-                _applied.Writer.TryWrite(true);
-            }
-        }
+        Interlocked.Increment(ref _arrivals);
+        _room.Receive(message);
     }
 
     public async Task WaitForCountAsync(int count)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        while (Messages.Count < count)
+        while (_room.Cursor < count)
             await _applied.Reader.ReadAsync(deadline.Token);
     }
 }

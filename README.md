@@ -2,7 +2,7 @@
 
 A planned real-time chat backend for private rooms, built around a simple idea: **messages should stay safe, stay in order, and remain recoverable after a disconnect.**
 
-> **Project status: Phases 1-4 and P5.1 implemented.** Authentication, private rooms, live messaging, transactional ordering, safe retries, and server-side reconnect catch-up are available. The production recovery client remains later Phase 5 work.
+> **Phases 1–5 implemented.** The console client recovers missed messages, displays them in order, and retries safely after a lost acknowledgment. The scripted Phase 6 demo is still planned.
 
 
 ## Overview
@@ -167,7 +167,7 @@ Folders reserved for later phases contain a `.gitkeep` placeholder so they appea
 | `Migrations/` | Initial EF Core migration and model snapshot; add later schema changes here |
 | `tests/ReliableChatServer.UnitTests/` | Focused tests for service and validation behavior |
 | `tests/ReliableChatServer.IntegrationTests/` | Database, API, live messaging, concurrency, and recovery tests |
-| `tools/ReliableChatServer.DemoClient/` | Console clients and the scripted Alice/Bob demo |
+| `tools/ReliableChatServer.DemoClient/` | Reusable SignalR client and interactive console |
 
 ## Planned delivery stages
 
@@ -175,7 +175,7 @@ Folders reserved for later phases contain a `.gitkeep` placeholder so they appea
 - [x] **2. Identity and rooms:** registration, login, JWT validation, room ownership, and membership checks.
 - [x] **3. Live messaging:** room subscriptions, transactional saves, ACKs, broadcasts, and history.
 - [x] **4. Reliability:** safe retries, concurrent-send ordering, and failure scenarios.
-- [ ] **5. Recovery:** paged catch-up, client buffering, duplicate filtering, and gap recovery.
+- [x] **5. Recovery:** paged catch-up, client buffering, duplicate filtering, and gap recovery.
 - [ ] **6. Demo and delivery:** scripted acceptance scenario, final verification, and optional multi-instance Redis support.
 
 ## Running the project
@@ -253,7 +253,19 @@ Stop the local database with `docker compose down`. Its named volume retains dat
 
 Retry the same logical message using the same `clientMessageId`. The server returns the original ID, sequence, and timestamp with `duplicate = true`, saves no extra row, and re-broadcasts the stored content. Concurrent retries are resolved by the database retry-identity index. A live broadcast is best effort and its failure does not undo a committed message.
 
-Concurrent socket pushes can arrive out of order or more than once. Clients must buffer by sequence and drop already-applied positions, including overlaps between live delivery and catch-up pages. The test reference client verifies these rules; the production client recovery engine remains later Phase 5 work. See [message reliability, reconnect, and verification](Docs/Message-Reliability.md).
+Concurrent socket pushes can arrive out of order or more than once. Clients must buffer by sequence and drop already-applied positions, including overlaps between live delivery and catch-up pages. The console and tests use the same ordering engine. See [message reliability, reconnect, and verification](Docs/Message-Reliability.md).
+
+### Try the recovery client
+
+Start the API, sign in, and set the `CHAT_TOKEN` environment variable in your terminal to the access token. Use a room your account belongs to. Replace `<room-id>` with its GUID.
+
+```sh
+dotnet run --project tools/ReliableChatServer.DemoClient -- http://localhost:5241 <room-id> --simulate-lost-ack
+```
+
+- Send a line. The client discards its first ACK and retries with the same ID. Expect one chat message and `duplicate=True`.
+- Omit `--simulate-lost-ack` for normal use. Type `/quit` to exit.
+- Reconnecting restores each room from its last processed sequence. Closing the process clears those in-memory cursors.
 
 The [Phase 2-3 handoff](Docs/Phase-2-3.md) maps the seven GitHub issues to their implementation and tests.
 
