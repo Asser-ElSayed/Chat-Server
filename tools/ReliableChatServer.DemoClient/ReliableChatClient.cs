@@ -116,11 +116,22 @@ public sealed class ReliableChatClient : IAsyncDisposable
         }
     }
 
+    public RetryPolicy Retry { get; init; } = new();
+
     public Task<SendAck> SendAsync(string content, CancellationToken ct = default)
     {
         var room = _active ?? throw new InvalidOperationException("Join a room before sending.");
-        return _connection.InvokeAsync<SendAck>(SignalREvents.SendMessage,
-            new SendMessageRequest(room.Id, Guid.NewGuid(), content), ct);
+        var request = new SendMessageRequest(room.Id, Guid.NewGuid(), content);
+        return Retry.ExecuteAsync(request, async (message, token) =>
+        {
+            if (_connection.State != HubConnectionState.Connected)
+                throw new IOException("Waiting for the chat connection to resume.");
+            try { return await _connection.InvokeAsync<SendAck>(SignalREvents.SendMessage, message, token); }
+            catch (InvalidOperationException error) when (_connection.State != HubConnectionState.Connected)
+            {
+                throw new IOException("Chat connection interrupted.", error);
+            }
+        }, ct);
     }
 
     public async ValueTask DisposeAsync()
