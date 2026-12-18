@@ -19,16 +19,16 @@ public sealed class SyncService(AppDbContext database, IRoomAccessService access
             {
                 ["Cursor"] = ["lastSequence must be non-negative and pageSize must be positive."]
             });
+        var limit = Math.Min(pageSize, options.Value.MaxPageSize);
         var query = database.Messages.AsNoTracking()
             .Where(message => message.RoomId == roomId && message.SequenceNumber > lastSequence);
         var page = await query.OrderBy(message => message.SequenceNumber)
-            .Take(Math.Min(pageSize, options.Value.MaxPageSize))
+            .Take(limit == int.MaxValue ? limit : limit + 1)
             .Select(message => new MessageDto(message.Id, message.RoomId, message.SenderId, message.Sender.Username,
                 message.SequenceNumber, message.ClientMessageId, message.Content, message.CreatedAt))
             .ToListAsync(cancellationToken);
-        // An indexed existence query avoids fetching an extra row or overflowing a maximum-sized page limit.
-        var hasMore = page.Count > 0 && await query.AnyAsync(
-            message => message.SequenceNumber > page[page.Count - 1].SequenceNumber, cancellationToken);
+        var hasMore = page.Count > limit;
+        if (hasMore) page.RemoveAt(limit);
         return new CatchUpPage(page, hasMore);
     }
 }
