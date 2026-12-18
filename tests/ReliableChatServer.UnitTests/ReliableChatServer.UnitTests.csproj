@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <ProjectReference Include="../../tools/ReliableChatServer.DemoClient/ReliableChatServer.DemoClient.csproj" />
     <ProjectReference Include="../../src/ReliableChatServer/ReliableChatServer.csproj" />
   </ItemGroup>
 
