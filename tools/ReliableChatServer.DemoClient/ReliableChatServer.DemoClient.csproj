@@ -8,6 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ReliableChatServer.UnitTests" />
+    <InternalsVisibleTo Include="ReliableChatServer.IntegrationTests" />
     <ProjectReference Include="../../src/ReliableChatServer/ReliableChatServer.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.15" />
   </ItemGroup>

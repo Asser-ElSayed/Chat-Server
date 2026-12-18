@@ -11,6 +11,7 @@ public sealed class ReliableChatClient : IAsyncDisposable
     private readonly HubConnection _connection;
     private readonly ConcurrentDictionary<Guid, RoomConversation> _rooms = new();
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly Task _monitor;
     private RoomConversation? _active;
 
     public ReliableChatClient(Uri server, Func<Task<string?>> tokenProvider)
@@ -22,14 +23,17 @@ public sealed class ReliableChatClient : IAsyncDisposable
         }).WithAutomaticReconnect().Build()) { }
 
     // Takes ownership of the supplied connection, including its reconnect policy.
-    public ReliableChatClient(HubConnection connection)
+    public ReliableChatClient(HubConnection connection, TimeSpan? gapTimeout = null)
     {
+        var timeout = gapTimeout ?? TimeSpan.FromSeconds(2);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
         _connection = connection;
         connection.On<MessageDto>(SignalREvents.ReceiveMessage, message =>
         {
             if (_rooms.TryGetValue(message.RoomId, out var room)) room.Receive(message);
         });
         connection.Reconnected += _ => ResumeAsync(_lifetime.Token);
+        _monitor = MonitorGapsAsync(timeout, _lifetime.Token);
     }
 
     public event Action<MessageDto>? MessageApplied;
@@ -42,7 +46,7 @@ public sealed class ReliableChatClient : IAsyncDisposable
 
     public async Task JoinAsync(Guid roomId, CancellationToken ct = default)
     {
-        var room = _rooms.GetOrAdd(roomId, id => new RoomConversation(id, m => MessageApplied?.Invoke(m)));
+        var room = _rooms.GetOrAdd(roomId, id => new RoomConversation(id, m => MessageApplied?.Invoke(m), TimeProvider.System));
         try
         {
             // Reconnect subscribes before paging, so even an initial join includes earlier messages.
@@ -69,24 +73,46 @@ public sealed class ReliableChatClient : IAsyncDisposable
         catch (Exception error) { RecoveryFailed?.Invoke(error); }
     }
 
+    private async Task MonitorGapsAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(timeout);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (_connection.State != HubConnectionState.Connected) continue;
+                foreach (var room in _rooms.Values)
+                {
+                    if (!room.NeedsFill(timeout)) continue;
+                    try { await CatchUpAsync(room, ct); }
+                    catch (Exception error) when (!ct.IsCancellationRequested) { RecoveryFailed?.Invoke(error); }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
     private async Task CatchUpAsync(RoomConversation room, CancellationToken ct)
     {
         await room.Sync.WaitAsync(ct);
         try
         {
             room.BeginCatchUp();
+            // Keep the page cursor independent of live pushes drained between pages.
+            var cursor = room.Cursor;
             CatchUpPage page;
             do
             {
-                page = await _connection.InvokeAsync<CatchUpPage>(SignalREvents.Reconnect, room.Id, room.Cursor, ct);
+                page = await _connection.InvokeAsync<CatchUpPage>(SignalREvents.Reconnect, room.Id, cursor, ct);
+                if (page.HasMore) cursor = page.Messages[^1].SequenceNumber;
                 room.ApplyPage(page);
             } while (page.HasMore);
             room.Joined = true;
         }
         finally
         {
-            room.EndCatchUp();
-            room.Sync.Release();
+            try { room.EndCatchUp(); }
+            finally { room.Sync.Release(); }
         }
     }
 
@@ -100,6 +126,7 @@ public sealed class ReliableChatClient : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _lifetime.Cancel();
+        await _monitor;
         await _connection.DisposeAsync();
         _lifetime.Dispose();
     }
