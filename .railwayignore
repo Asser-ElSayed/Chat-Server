@@ -1,0 +1,16 @@
+.env*
+**/.env*
+.neon
+.git
+.work
+node_modules
+**/bin
+**/obj
+*.pem
+*.key
+*.tfstate*
+TestResults
+Docs
+deploy
+tests
+tools
