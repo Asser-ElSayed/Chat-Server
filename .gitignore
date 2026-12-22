@@ -34,3 +34,5 @@ Thumbs.db
 *.pem
 *.key
 id_ed25519*
+.neon
+node_modules/
