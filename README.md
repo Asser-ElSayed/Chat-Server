@@ -1,5 +1,7 @@
 # Relay · Reliable Socket Chat Server
 
+**[Open Relay](https://relay-production-872853da.up.railway.app/)** · [Service health](https://relay-production-872853da.up.railway.app/health)
+
 Relay is a private room chat app built with ASP.NET Core, SignalR and PostgreSQL. Open the browser client on desktop or mobile, or run the console demo to see how it handles lost acknowledgments and reconnects.
 
 - **Private rooms** — create a room, invite registered users by username, review members and remove access.
@@ -211,6 +213,6 @@ Messages are limited to 4,000 characters, passwords to 256. Lifecycle logs use i
 
 ## Cloud deployment
 
-**[Deploy with Render Free and Neon](Docs/Render.md)** using the [Render Blueprint](render.yaml) on `develop`. Render hosts the website and API over HTTPS, with PostgreSQL on Neon. After setup, Render follows successful GitHub checks. The free service sleeps when idle and wakes on demand.
+[Railway and Neon](Docs/Railway.md) host the browser client, API and PostgreSQL database. The service tracks `develop`, runs migrations at startup, and checks database health before serving traffic. Idle sleep is enabled to conserve free usage.
 
-The [Oracle VM configuration](Docs/Cloud.md) remains optional. Leave `RELAY_IP` unset when using Render.
+[Render](Docs/Render.md) and [Oracle Cloud](Docs/Cloud.md) are optional alternatives. Keep `RELAY_IP` unset when using Railway.
