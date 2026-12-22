@@ -25,3 +25,12 @@ Thumbs.db
 
 # Temporary local tooling
 .work/
+
+# Cloud deployment state and keys
+**/.terraform/
+*.tfstate*
+*.tfvars*
+*.tfplan
+*.pem
+*.key
+id_ed25519*
