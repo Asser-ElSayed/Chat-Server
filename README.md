@@ -209,6 +209,6 @@ Messages are limited to 4,000 characters, passwords to 256. Lifecycle logs use i
 - [Reliability and recovery details](Docs/Message-Reliability.md)
 - [Phase 1 setup](Docs/Phase-1.md) and [Phase 2–3 handoff](Docs/Phase-2-3.md)
 
-## Deployment boundary
+## Cloud deployment
 
-The verified setup runs locally. Before exposing it publicly, configure TLS, secure production secrets, database backups and explicit migrations. No cloud resources or deployment workflow are required for local use.
+[Deploy Relay to Oracle Cloud](Docs/Cloud.md) using Terraform, Docker Compose and GitHub Actions. Pushes build and test the ARM64 container after CI passes. Publishing is restricted to `develop` and stays disabled until the VM address and SSH secrets are configured. The deployment guide covers the free hostname, HTTPS, database backups and rollback.

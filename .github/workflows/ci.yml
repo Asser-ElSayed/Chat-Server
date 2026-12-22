@@ -60,3 +60,81 @@ jobs:
           path: TestResults/
           if-no-files-found: warn
           retention-days: 14
+
+  cloud:
+    name: Build and verify cloud image
+    needs: build-and-test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build ARM64 application and browser client
+        run: docker build --pull --tag "relay:$GITHUB_SHA" .
+      - name: Verify production stack on a temporary database
+        run: bash deploy/smoke.sh "relay:$GITHUB_SHA"
+      - name: Package the verified image and deployment files
+        if: github.ref == 'refs/heads/develop' && vars.RELAY_IP != ''
+        run: |
+          docker save "relay:$GITHUB_SHA" | gzip -1 > deploy/image.tar.gz
+          tar -C deploy -cf "$RUNNER_TEMP/release.tar" compose.yaml Caddyfile release.sh image.tar.gz
+      - name: Pass release to the deployment job
+        if: github.ref == 'refs/heads/develop' && vars.RELAY_IP != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: relay-${{ github.sha }}
+          path: ${{ runner.temp }}/release.tar
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+
+  deploy:
+    name: Deploy to Oracle Cloud
+    needs: cloud
+    if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request' && vars.RELAY_IP != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: relay-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: ${{ steps.ship.outputs.url }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: relay-${{ github.sha }}
+      - name: Transfer release, migrate, restart and verify HTTPS
+        id: ship
+        shell: bash
+        env:
+          IP: ${{ vars.RELAY_IP }}
+          KEY: ${{ secrets.RELAY_SSH_KEY }}
+          HOST_KEY: ${{ secrets.RELAY_HOST_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ && -n "$KEY" && "$HOST_KEY" == ssh-ed25519\ * ]]
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/develop" --jq .sha)" != "$GITHUB_SHA" ]]; then
+            echo "::error::A newer develop commit exists. Refusing a stale release."
+            exit 1
+          fi
+          umask 077
+          cred=$(mktemp -d)
+          trap 'rm -f "$cred/key" "$cred/known_hosts"; rmdir "$cred"' EXIT
+          printf '%s\n' "$KEY" | tr -d '\r' > "$cred/key"
+          printf '%s %s\n' "$IP" "$HOST_KEY" > "$cred/known_hosts"
+          unset KEY HOST_KEY GH_TOKEN
+          host="relay-${IP//./-}.sslip.io"
+          remote="relay/releases/$GITHUB_SHA"
+          ssh -i "$cred/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$cred/known_hosts" -o ConnectTimeout=20 "relay@$IP" \
+            "set -eu; umask 077; mkdir -p '$remote'; cd '$remote'; tar xf -; docker load -i image.tar.gz; rm image.tar.gz; bash release.sh '$GITHUB_SHA' '$host'" < release.tar
+          curl --retry 6 --retry-delay 5 --retry-all-errors --max-time 15 -fsS "https://$host/health" | grep -qx Healthy
+          echo "url=https://$host/" >> "$GITHUB_OUTPUT"
