@@ -300,3 +300,4 @@ dotnet test ReliableChat.sln --configuration Release --no-build --no-restore --l
 With the server running on port 5241, run `dotnet run --project tools/ReliableChatServer.DemoClient -- demo`. The script creates fresh accounts, discards the first acknowledgment and verifies both conversations against history.
 
 For two terminals set `CHAT_PASSWORD` for each user, then run `dotnet run --project tools/ReliableChatServer.DemoClient -- interactive --user alice` and repeat for Bob. This signs in or registers a new account. Create a shared room and add Bob first. Use `/join ROOM_ID`, `/send hello`, `/disconnect`, `/reconnect`, `/history` and `/quit`.
+Enable Redis with `docker compose --profile scaleout up -d --wait` and set `ConnectionStrings__Redis=127.0.0.1:6379` on both servers. Omit the setting for a single instance.

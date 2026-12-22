@@ -13,7 +13,7 @@ using ReliableChatServer.Exceptions;
 namespace ReliableChatServer.Hubs;
 
 [Authorize]
-public sealed class ChatHub(AppDbContext database, IRoomAccessService access, IConnectionTracker tracker,
+public sealed class ChatHub(RoomGroups routing, AppDbContext database, IRoomAccessService access, IConnectionTracker tracker,
     IMessageService messages, ISyncService sync, IOptions<ChatOptions> options, ILogger<ChatHub> logger) : Hub<IChatClient>
 {
     [HubMethodName(SignalREvents.JoinRoom)]
@@ -26,7 +26,16 @@ public sealed class ChatHub(AppDbContext database, IRoomAccessService access, IC
         using var roomLock = await tracker.LockRoomAsync(roomId, Context.ConnectionAborted);
         // Recheck under the same gate used by membership removal, closing the join/removal race.
         await access.EnsureMemberAsync(roomId, userId, Context.ConnectionAborted);
-        await Groups.AddToGroupAsync(Context.ConnectionId, SignalREvents.GroupName(roomId), Context.ConnectionAborted);
+        var group = SignalREvents.GroupName(roomId);
+        if (routing.Distributed)
+        {
+            var membership = await database.RoomMembers.Where(x => x.RoomId == roomId && x.UserId == userId)
+                .Select(x => x.Id).SingleOrDefaultAsync(Context.ConnectionAborted);
+            if (membership == Guid.Empty) throw new ForbiddenException("Membership expired.");
+            group = routing.Name(roomId, membership);
+        }
+        Context.Items[roomId] = group;
+        await Groups.AddToGroupAsync(Context.ConnectionId, group, Context.ConnectionAborted);
         tracker.Track(userId, roomId, Context.ConnectionId);
         var lastSequence = await database.Rooms.Where(x => x.Id == roomId)
             .Select(x => x.LastSequenceNumber).SingleAsync(Context.ConnectionAborted);
@@ -53,7 +62,8 @@ public sealed class ChatHub(AppDbContext database, IRoomAccessService access, IC
             if (!tracker.GetConnections(userId, roomId).Contains(Context.ConnectionId))
                 return true;
             using var roomLock = await tracker.LockRoomAsync(roomId, Context.ConnectionAborted);
-            await Groups.RemoveFromGroupAsync(Context.ConnectionId, SignalREvents.GroupName(roomId), Context.ConnectionAborted);
+            if (Context.Items.Remove(roomId, out var group) && group is string name)
+                await Groups.RemoveFromGroupAsync(Context.ConnectionId, name, Context.ConnectionAborted);
             tracker.Untrack(userId, roomId, Context.ConnectionId);
             return true;
         }, logger);
@@ -81,7 +91,14 @@ public sealed class ChatHub(AppDbContext database, IRoomAccessService access, IC
             // Always reload and broadcast the stored row, including duplicate retries.
             // Everything after durable save is best effort; a failed push must not suppress its ACK.
             var message = await messages.GetMessageAsync(userId, ack.MessageId, Context.ConnectionAborted);
-            await Clients.Group(SignalREvents.GroupName(request.RoomId)).ReceiveMessage(message);
+            if (routing.Distributed)
+            {
+                // A remote socket may remain subscribed after eviction. Only target current membership IDs.
+                var ids = await database.RoomMembers.Where(x => x.RoomId == request.RoomId)
+                    .Select(x => x.Id).ToListAsync();
+                await Clients.Groups(ids.Select(id => routing.Name(request.RoomId, id)).ToArray()).ReceiveMessage(message);
+            }
+            else await Clients.Group(SignalREvents.GroupName(request.RoomId)).ReceiveMessage(message);
         }
         catch (Exception exception)
         {
