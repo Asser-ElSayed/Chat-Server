@@ -1,0 +1,13 @@
+**
+!src/
+!src/ReliableChatServer/
+!src/ReliableChatServer/**
+**/bin
+**/obj
+**/*.user
+**/*.log
+**/.env*
+**/appsettings.*.json
+**/*.pfx
+**/*.key
+**/*.pem

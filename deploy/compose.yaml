@@ -1,0 +1,51 @@
+name: relay
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: relay
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?missing DB_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relay -d relay"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    logging: &logs
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
+  app:
+    image: ${RELAY_IMAGE:?missing RELAY_IMAGE}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__DefaultConnection: Host=db;Database=relay;Username=relay;Password=${DB_PASSWORD}
+      Jwt__SigningKey: ${JWT_KEY:?missing JWT_KEY}
+      PublicHost: ${RELAY_HOST:?missing RELAY_HOST}
+      AllowedHosts: ${RELAY_HOST}
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: *logs
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      RELAY_HOST: ${RELAY_HOST}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - config:/config
+    logging: *logs
+volumes:
+  database:
+  certificates:
+  config:
