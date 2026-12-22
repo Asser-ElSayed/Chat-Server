@@ -1,0 +1,5 @@
+{$RELAY_HOST} {
+    encode gzip
+    header Strict-Transport-Security "max-age=2592000"
+    reverse_proxy app:8080
+}

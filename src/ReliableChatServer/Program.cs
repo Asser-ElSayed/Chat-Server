@@ -109,11 +109,13 @@ builder.Services.AddHealthChecks()
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+var migrateOnly = args is ["--migrate"];
+if (app.Environment.IsDevelopment() || migrateOnly)
 {
-await using var scope = app.Services.CreateAsyncScope();
-var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-await database.Database.MigrateAsync();
+    await using var scope = app.Services.CreateAsyncScope();
+    var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await database.Database.MigrateAsync();
+    if (migrateOnly) return;
 }
 
 app.Use(async (context, next) =>
@@ -144,10 +146,16 @@ finally
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 app.UseStatusCodePages();
+var publicHost = app.Configuration["PublicHost"];
+if (!string.IsNullOrEmpty(publicHost) && Uri.CheckHostName(publicHost) != UriHostNameType.Dns)
+    throw new InvalidOperationException("PublicHost must be a DNS hostname.");
+var sockets = app.Environment.IsDevelopment()
+    ? "ws://localhost:* ws://127.0.0.1:*"
+    : string.IsNullOrEmpty(publicHost) ? "" : $"wss://{publicHost}";
 app.Use(async (context, next) =>
 {
     context.Response.Headers.ContentSecurityPolicy =
-        "default-src 'self'; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+        $"default-src 'self'; connect-src 'self' {sockets}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
     context.Response.Headers.XContentTypeOptions = "nosniff";
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
     await next();
