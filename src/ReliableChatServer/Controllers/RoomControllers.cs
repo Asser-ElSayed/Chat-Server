@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using ReliableChatServer.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ReliableChatServer.DTOs.Rooms;
@@ -35,6 +37,16 @@ public async Task<IActionResult> GetMyRooms(
         userId, cancellationToken);
 
     return Ok(rooms);
+}
+
+[HttpGet("{roomId:guid}/members")]
+public async Task<IActionResult> GetMembers(Guid roomId, [FromServices] IRoomAccessService access,
+    [FromServices] AppDbContext db, CancellationToken ct)
+{
+    await access.EnsureMemberAsync(roomId, User.GetUserId(), ct);
+    return Ok(await db.RoomMembers.Where(m => m.RoomId == roomId)
+        .OrderBy(m => m.User.Username)
+        .Select(m => new { id = m.UserId, m.User.Username }).ToListAsync(ct));
 }
 
 [HttpPost("{roomId:guid}/members")]

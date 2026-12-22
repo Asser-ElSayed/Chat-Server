@@ -63,4 +63,4 @@ dotnet test ReliableChat.sln --configuration Release
 
 The existing GitHub Actions workflow runs these tests on feature-branch and `develop` pushes. No test database secrets are needed.
 
-Validated on December 18, 2026: the Release build succeeded and **98 tests passed** (20 unit, 78 PostgreSQL integration), with none skipped. The CI-equivalent coverage run included all twenty 50-sender ordering iterations. The pre-existing `Microsoft.Bcl.Cryptography 10.0.2` high-severity dependency advisory is still reported by NuGet.
+The Phase 6 Release run passed **102 tests** (20 unit and 82 PostgreSQL integration) with none skipped. The application explicitly references Microsoft.Bcl.Cryptography 10.0.16. See the [acceptance checklist](../README.md#acceptance-checklist) for the browser and two-server checks.

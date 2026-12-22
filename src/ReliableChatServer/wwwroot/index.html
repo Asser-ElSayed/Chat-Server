@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Relay · Private chat</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/vendor/signalr.min.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<main id="welcome">
+  <section class="sky">
+    <div class="brand"><img src="mark.svg" alt="">Relay</div>
+    <div class="intro"><h1>Every message,<br>in its place.</h1>
+      <p>Private rooms and real-time chat that picks up right where you left off.</p>
+    </div>
+  </section>
+  <section class="entry">
+    <span id="health" class="status">Checking server</span>
+    <form id="auth">
+      <h2 id="heading">Welcome back</h2>
+      <p id="subtitle">Sign in to your Relay account.</p>
+      <label><span id="userLabel">Username or email</span>
+        <span class="field"><i data-icon="user"></i><input required id="username" autocomplete="username" maxlength="254" placeholder="Enter your username or email"></span>
+      </label>
+      <label id="emailLabel" hidden>Email
+        <span class="field"><i data-icon="mail"></i><input type="email" id="email" maxlength="254" autocomplete="email" placeholder="you@example.com" disabled></span>
+      </label>
+      <label>Password
+        <span class="field"><i data-icon="lock"></i><input type="password" required maxlength="256" autocomplete="current-password" id="password" placeholder="Enter your password"><button type="button" id="reveal" aria-label="Show password" data-icon="eye"></button></span>
+      </label>
+      <p class="error" id="authError" role="alert"></p>
+      <button class="primary" id="submit"><span>Sign in</span><i data-icon="arrow"></i></button>
+      <div class="alternate"><span>New to Relay?</span> <button type="button" id="toggle">Create account</button></div>
+    </form>
+  </section>
+</main>
+<main id="workspace" hidden>
+  <aside>
+    <div class="brand"><img src="mark.svg" alt="">Relay<button id="refresh" data-icon="refresh" aria-label="Refresh rooms" title="Refresh rooms"></button></div>
+    <button class="primary new"><i data-icon="plus"></i>New room</button>
+    <div class="field search"><i data-icon="search"></i><input id="filter" type="search" placeholder="Find a room" aria-label="Find a room"></div>
+    <h3>My rooms</h3>
+    <nav id="rooms" aria-label="Rooms"></nav>
+    <footer><div id="profile" class="avatar"></div><div><strong id="handle"></strong><small class="status" id="connection"></small></div><button id="logout" title="Sign out" aria-label="Sign out" data-icon="logout"></button></footer>
+  </aside>
+  <section id="start">
+    <img src="mark.svg" alt=""><h2>Your private space</h2>
+    <p>Create a room to start chatting, or refresh your rooms after someone adds you.</p>
+    <button class="primary new">Create a room</button>
+  </section>
+  <section id="chat" hidden>
+    <header><button id="back" data-icon="back" aria-label="All rooms"></button><i data-icon="lock"></i><h2 id="title"></h2>
+      <button id="people"><i data-icon="users"></i>Members</button></header>
+    <section id="feed" role="log" aria-label="Conversation"></section>
+    <form id="compose"><textarea rows="1" maxlength="4000" id="text" placeholder="Write a message…" aria-label="Message" required></textarea><button class="primary" aria-label="Send message" id="send" data-icon="send"></button></form>
+  </section>
+  <div id="notice" role="status" hidden></div>
+</main>
+<dialog id="modal">
+  <div class="row"><h2 id="modalTitle"></h2><button id="close" aria-label="Close" data-icon="close"></button></div>
+  <form id="action"><label><span id="prompt"></span><input required id="value"></label><button class="primary" id="confirm"></button></form>
+  <p class="error" id="modalError" role="alert"></p>
+  <div id="members"></div>
+</dialog>
+</body>
+</html>

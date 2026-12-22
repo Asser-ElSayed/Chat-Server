@@ -1,186 +1,15 @@
-# Reliable Socket Chat Server
+# Relay · Reliable Socket Chat Server
 
-A planned real-time chat backend for private rooms, built around a simple idea: **messages should stay safe, stay in order, and remain recoverable after a disconnect.**
+Relay is a private room chat app built with ASP.NET Core, SignalR and PostgreSQL. Open the browser client on desktop or mobile, or run the console demo to see how it handles lost acknowledgments and reconnects.
 
-> **Phases 1â€“5 implemented.** The console client recovers missed messages, displays them in order, and retries safely after a lost acknowledgment. The scripted Phase 6 demo is still planned.
+- **Private rooms** — create a room, invite registered users by username, review members and remove access.
+- **Live chat** — WebSockets deliver new messages without polling. Press Enter to send or Shift+Enter for a new line.
+- **Safe retries** — a retry reuses its original client message ID. PostgreSQL stores one message per sender, room and client ID.
+- **Ordered recovery** — clients display consecutive sequence numbers, buffer gaps and fetch missed messages after reconnecting.
 
+## Try it locally
 
-## Overview
-
-- **Private conversations:** only room members can join, send messages, or read history.
-- **Live delivery:** SignalR pushes new messages to connected members without polling.
-- **Durable messages:** PostgreSQL saves a message before the server confirms it.
-- **Safe retries:** sending the same logical message again does not create another stored message.
-- **Consistent order:** every message receives a sequence number within its room.
-- **Reconnect recovery:** returning clients fetch missed messages and combine them with live updates.
-- **Backend first:** a console demo will demonstrate the system; a frontend is outside the MVP scope.
-
-The design comes from the [planning document](Docs/Planning%20Document.pdf), especially its architecture and project structure sections.
-
-## How the system will work
-
-### 1. Sign in and join a private room
-
-- A user registers or logs in through the REST API and receives a JWT access token.
-- The user sends that token when calling protected endpoints or connecting to SignalR.
-- A room creator becomes its owner and first member, and can add other members.
-- The server checks membership before allowing room subscriptions, sending, history access, or reconnect recovery.
-- Removing a member also removes their live connections from the room's SignalR group.
-
-### 2. Send, save, and confirm a message
-
-1. The client creates a **client message ID** for a new message.
-2. The server checks authentication, membership, and message validity.
-3. If the same room, sender, and client message ID already exist, the server returns the original message result.
-4. Otherwise, one database transaction increments the room's sequence counter and saves the message.
-5. After the transaction commits, the server can return an **ACK** (acknowledgment) and broadcast the stored message to the room.
-
-**An ACK means the message was saved.** It does not mean every recipient has received or read it. Live broadcasts are best effort; stored history supports recovery.
-
-### 3. Retry safely when a connection fails
-
-- If a client loses an ACK, it retries using the **same client message ID**.
-- A database uniqueness rule prevents a second stored copy, including simultaneous retries.
-- The server returns the original message ID and sequence number, marked as a duplicate retry.
-- The stored message can be broadcast again to recover a missed push; clients ignore sequence numbers they already processed.
-
-### 4. Keep everyone in the same order
-
-- Each room has its own sequence: **1, 2, 3, ...**
-- Updating the room counter and saving its message happen in the same transaction.
-- Concurrent senders wait on that room's counter, giving stored messages one agreed order.
-- Live pushes can arrive out of order. Clients buffer them and display messages strictly by sequence.
-- History uses the same sequence order, so live conversations and saved history agree.
-
-### 5. Catch up after reconnecting
-
-1. The client remembers its last processed sequence number for each room.
-2. The server checks membership and subscribes the connection to live updates **before** querying missed messages.
-3. The client fetches history in pages after its last processed sequence.
-4. While catching up, it buffers live messages and combines both sources in sequence order.
-5. It drops duplicates and requests another catch-up if a gap remains.
-
-**Example:** Bob disconnects. Alice sends M1 and M2. Bob reconnects while Alice sends M3. Bob should end up with **M1, M2, M3**, once each and in order.
-
-## Planned architecture
-
-```mermaid
-flowchart TD
-    Client[Console clients / scripted demo]
-    API[REST API: sign-in, rooms, members, history]
-    Hub[SignalR hub: live messages and reconnect]
-    Services[Application services: access checks, save, retry, order, sync]
-    Data[Entity Framework Core + Npgsql]
-    DB[(PostgreSQL)]
-
-    Client -->|HTTPS + JWT| API
-    Client <-->|WebSocket + JWT| Hub
-    API --> Services
-    Hub --> Services
-    Services --> Data
-    Data --> DB
-```
-
-- **Controllers and hub:** accept requests and delegate work to services.
-- **Application services:** enforce room access and coordinate messaging rules.
-- **PostgreSQL:** the source of truth for users, rooms, membership, messages, and ordering.
-- **Client:** handles retries, sequence tracking, buffering, and recovery.
-- **Optional Redis backplane:** forwards live events between server instances for the stretch goal. Durable state remains in PostgreSQL.
-
-## Planned technology stack
-
-| Technology | Purpose |
-| --- | --- |
-| C# / .NET 10 | Language and application platform (the plan allows .NET 8 or later) |
-| ASP.NET Core Web API | Authentication, rooms, membership, and history endpoints |
-| SignalR | Live messaging and reconnect calls |
-| PostgreSQL | Durable storage, transactions, and uniqueness rules |
-| Entity Framework Core + Npgsql | Database access, mappings, and migrations |
-| JWT Bearer + PasswordHasher | Access tokens and password hashing |
-| xUnit + Testcontainers | Unit tests and integration tests against real PostgreSQL |
-| Docker Compose | Local PostgreSQL; optional Redis later |
-| Redis (stretch goal) | Live event delivery across multiple server instances |
-
-## Repository structure
-
-```text
-Reliable Chat Server/
-|-- README.md
-|-- .gitignore
-|-- ReliableChat.sln
-|-- global.json
-|-- docker-compose.yml
-|-- .env.example
-|-- .config/dotnet-tools.json
-|-- Docs/
-|   |-- Planning Document.pdf
-|   `-- Phase-1.md
-|-- src/
-|   `-- ReliableChatServer/
-|       |-- Controllers/
-|       |-- Hubs/
-|       |-- Models/
-|       |-- DTOs/
-|       |   |-- Auth/
-|       |   |-- Rooms/
-|       |   `-- Messages/
-|       |-- Data/
-|       |   `-- Configurations/
-|       |-- Services/
-|       |   |-- Interfaces/
-|       |   `-- Implementations/
-|       |-- Middleware/
-|       |-- Validators/
-|       |-- Constants/
-|       |-- Exceptions/
-|       |-- Health/
-|       |-- Options/
-|       |-- Migrations/
-|       |-- Program.cs
-|       |-- appsettings.json
-|       `-- ReliableChatServer.csproj
-|-- tests/
-|   |-- ReliableChatServer.UnitTests/
-|   `-- ReliableChatServer.IntegrationTests/
-`-- tools/
-    `-- ReliableChatServer.DemoClient/
-```
-
-Folders reserved for later phases contain a `.gitkeep` placeholder so they appear when the repository is cloned.
-
-| Folder | Intended contents |
-| --- | --- |
-| `Docs/` | Planning and project documentation |
-| `Controllers/` | REST endpoints for authentication, rooms, members, and history |
-| `Hubs/` | SignalR chat hub and client event contracts |
-| `Models/` | User, Room, RoomMember, and Message entities |
-| `DTOs/` | Request and response shapes, grouped by feature |
-| `Data/` and `Data/Configurations/` | Database context, entity mappings, indexes, and constraints |
-| `Services/Interfaces/` | Contracts for authentication, tokens, rooms, room access, messaging, and synchronization |
-| `Services/Implementations/` | Implementations of those service contracts |
-| `Middleware/` | Shared HTTP error handling |
-| `Exceptions/` | Not-found, forbidden, conflict, and validation errors |
-| `Health/` | PostgreSQL connectivity and migration readiness check |
-| `Validators/` | Request validation rules |
-| `Constants/` | Shared names such as SignalR events |
-| `Options/` | Typed JWT and chat settings |
-| `Migrations/` | Initial EF Core migration and model snapshot; add later schema changes here |
-| `tests/ReliableChatServer.UnitTests/` | Focused tests for service and validation behavior |
-| `tests/ReliableChatServer.IntegrationTests/` | Database, API, live messaging, concurrency, and recovery tests |
-| `tools/ReliableChatServer.DemoClient/` | Reusable SignalR client and interactive console |
-
-## Planned delivery stages
-
-- [x] **1. Foundation:** create .NET projects, database mappings, constraints, and local database setup.
-- [x] **2. Identity and rooms:** registration, login, JWT validation, room ownership, and membership checks.
-- [x] **3. Live messaging:** room subscriptions, transactional saves, ACKs, broadcasts, and history.
-- [x] **4. Reliability:** safe retries, concurrent-send ordering, and failure scenarios.
-- [x] **5. Recovery:** paged catch-up, client buffering, duplicate filtering, and gap recovery.
-- [ ] **6. Demo and delivery:** scripted acceptance scenario, final verification, and optional multi-instance Redis support.
-
-## Running the project
-
-Prerequisites: **.NET 10 SDK** (see `global.json`), **Docker Desktop with Linux containers**, and Docker Compose. Run commands from the repository root.
+Prerequisites: **.NET 10 SDK and patched runtime (10.0.16 or newer)** (see `global.json`), **Docker Desktop with Linux containers**, and Docker Compose. Run commands from the repository root.
 
 1. Copy `.env.example` to `.env` and replace `POSTGRES_PASSWORD` with a local password. `.env` is ignored by Git.
 2. Start PostgreSQL:
@@ -207,11 +36,116 @@ Prerequisites: **.NET 10 SDK** (see `global.json`), **Docker Desktop with Linux 
 
 5. Open [http://localhost:5241/health](http://localhost:5241/health). Expect **HTTP 200** and `Healthy`. Development startup applies the initial migration automatically. An unavailable database or pending migrations makes health return **503**.
 
-**Compose currently runs PostgreSQL only.** The API runs on the host, so its connection string uses `localhost`, not the Compose service name. Redis belongs to the later stretch goal.
+6. Visit **[Relay on localhost](http://localhost:5241/)** and select **Create account**. Open a private window and register a second user. In the first window choose **New room**, open **Members** and add the second username. Use **Refresh rooms** in the second window, select the room and send a message.
 
-`.env` configures Compose; the API reads user-secrets or the environment variable `ConnectionStrings__DefaultConnection`. It does not automatically load `.env`. No credentials are committed in appsettings.
+The website, REST API and WebSocket hub share one host. Browser dependencies are served locally from `src/ReliableChatServer/wwwroot/vendor`. No frontend build is required. Login is scoped to the browser tab using session storage. The default JWT lifetime is 60 minutes. Sign in again when it expires.
 
-### Verify Phase 1
+Compose runs PostgreSQL on loopback. The API reads user-secrets or environment variables, while Compose reads `.env`. Keep the passwords aligned. Stopping Compose retains the named volume.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser[Relay web client] -->|REST and WebSocket| Host[ASP.NET Core]
+    Console[Console demo] -->|REST and WebSocket| Host
+    Host --> API[Auth and room controllers]
+    Host --> Hub[SignalR ChatHub]
+    API --> Services[Room access and message services]
+    Hub --> Services
+    Services -->|EF Core and Npgsql| DB[(PostgreSQL)]
+    Hub <-->|Optional backplane| Redis[(Redis)]
+    Redis <--> Other[Second SignalR instance]
+    Other --> DB
+```
+
+1. The server checks membership before subscribing, sending or reading history.
+2. Each new send increments a room counter and inserts the message in one transaction. The ACK follows commit. Two unique indexes enforce retry identity and room order.
+3. Broadcast is best effort. A reconnect subscribes before paging history, so a concurrent message may arrive twice. The client applies each sequence once.
+4. PostgreSQL owns all durable state. With Redis enabled, the hub targets current membership IDs so stale subscriptions on another server stop receiving new messages after removal.
+
+## Run the demo
+
+Start the website as described above. In another terminal run
+
+```sh
+dotnet run --project tools/ReliableChatServer.DemoClient -- demo
+```
+
+The script creates two test accounts and a private room in your local database. Expected output includes
+
+```text
+Alice M1: ACK lost -> retry -> ACK 1 duplicate=true
+Bob received M3 live during catch-up.
+Alice: M1 -> M2 -> M3
+Bob: M1 -> M2 -> M3
+PASS: both conversations match history exactly.
+```
+
+### Two servers with Redis
+
+Run `docker compose --profile scaleout up -d --wait`. In two PowerShell terminals set `$env:ConnectionStrings__Redis = "127.0.0.1:6379"` and use the same database and signing key. Start one server per terminal.
+
+```sh
+dotnet run --project src/ReliableChatServer --urls http://localhost:5001
+dotnet run --project src/ReliableChatServer --urls http://localhost:5002
+```
+
+Run this in a third terminal.
+
+```sh
+dotnet run --project tools/ReliableChatServer.DemoClient -- demo --server-alice http://localhost:5001 --server-bob http://localhost:5002
+```
+
+Expect the same PASS output plus `Retry on second server returned the original ACK.` For a standalone host omit the Redis setting. Stop the optional container with `docker compose --profile scaleout stop redis`.
+
+### Interactive consoles
+
+In each terminal set `CHAT_PASSWORD` to that user's password. Run `dotnet run --project tools/ReliableChatServer.DemoClient -- interactive --user alice` and repeat with Bob's username. The console signs in or registers a user if login fails. Use the browser to add both users to a room. Select **Members → Copy room ID**.
+
+- Use `/join ROOM_ID`, `/send hello` and `/history` to check messages.
+- Use `/disconnect` and `/reconnect` to simulate going offline, then `/quit` to exit.
+- Add `--simulate-lost-ack` to discard the first ACK for each send. Use `--server URL` to choose another local server.
+
+## Acceptance checklist
+
+The Release suite passed 102 tests (20 unit and 82 integration). The browser and two-instance checks below run separately.
+
+- [x] **01 · Access and live delivery** — `RoomSubscriptionTests`, `MessageHistoryTests` and `BrowserApiTests` verify room access and subscription behavior.
+- [x] **02 · Durable sends and retries** — `MessageFaultTests`, `ConcurrentRetryTests` and `ClientRetryTests` cover rollback, duplicate sends and lost ACKs.
+- [x] **03 · Consistent order** — `ConcurrentOrderingTests` runs 50 senders across 20 iterations. `LiveOrderEquivalenceTests` checks both clients against history.
+- [x] **04 · Recovery** — `ClientRecoveryTests` checks overlapping live and paged delivery, missed pushes and out-of-order arrivals.
+- [x] **MVP** — `Mvp_lost_ack_and_concurrent_catch_up_match_history_and_storage_twenty_times` passed all 20 rounds. The standalone demo passed on port 5241.
+- [x] **Scale-out** — the two-server demo passed on ports 5001 and 5002 with the same ACK and ordered history.
+- [x] **Browser** — desktop and mobile Chrome sessions verified registration, room invitations, chat, offline recovery, reload, removal and login.
+
+### Browser smoke test
+
+With the local site, Chrome and Node.js available, run these commands from the repository root. The test creates local test accounts and a room.
+
+```sh
+npm install --prefix .work/browser playwright@1.66.1
+node tests/browser-smoke.cjs
+```
+
+## Automated testing with GitHub Actions
+
+The [CI workflow](.github/workflows/ci.yml) runs on **every push to any branch or tag** and on pull requests when opened, reopened, or updated. It can also be started manually from the repository's **Actions** tab.
+
+- **Build:** installs the SDK from `global.json`, restores dependencies, and builds the full solution in Release mode.
+- **Configuration check:** verifies Docker availability and validates Compose using `.env.example`.
+- **Tests:** runs all unit and integration tests. Testcontainers provides a disposable PostgreSQL database; no GitHub secrets or local user-secrets are required.
+- **Reports:** saves TRX test results and Cobertura coverage files in a `test-results` artifact for 14 days, including reports produced before a test failure.
+- **Failure handling:** a build or test failure marks the workflow as failed. The job has a 20-minute timeout.
+
+To run the same build and tests locally with Docker running:
+
+```sh
+dotnet restore ReliableChat.sln
+dotnet build ReliableChat.sln --configuration Release --no-restore
+dotnet test ReliableChat.sln --configuration Release --no-build --no-restore --logger trx --collect "XPlat Code Coverage" --results-directory TestResults
+```
+
+### Database checks
 
 With Docker running:
 
@@ -244,7 +178,7 @@ Stop the local database with `docker compose down`. Its named volume retains dat
 
 - **Connect:** `/hubs/chat`, authenticated with a JWT bearer token or hub-scoped `access_token` query parameter. REST accepts bearer headers only.
 - **JoinRoom(roomId):** checks membership, subscribes the socket, and returns the latest room sequence number.
-- **LeaveRoom(roomId):** unsubscribes this socket. Removing a member over REST evicts all of their subscribed sockets immediately.
+- **LeaveRoom(roomId):** unsubscribes this socket. Removal evicts local subscriptions and excludes revoked membership IDs from subsequent Redis broadcasts.
 - **SendMessage({ roomId, clientMessageId, content }):** saves the message and room sequence in one transaction, broadcasts `ReceiveMessage` to subscribed members including the sender, and returns `{ messageId, sequenceNumber, createdAt, duplicate }` after commit.
 - **History:** `GET /api/rooms/{roomId}/messages?afterSequence=0&limit=50`, members only. The cursor is exclusive and results are ordered by sequence.
 - **Reconnect(roomId, lastSequence):** checks membership, subscribes the connection before querying, and returns `{ messages, hasMore }` after the exclusive sequence cursor. Repeat with the last returned sequence until `hasMore` is false. Buffer concurrent live pushes and discard already-applied sequence numbers.
@@ -255,55 +189,6 @@ Retry the same logical message using the same `clientMessageId`. The server retu
 
 Concurrent socket pushes can arrive out of order or more than once. Clients must buffer by sequence and drop already-applied positions, including overlaps between live delivery and catch-up pages. The console and tests use the same ordering engine. See [message reliability, reconnect, and verification](Docs/Message-Reliability.md).
 
-### Try the recovery client
-
-Start the API, sign in, and set the `CHAT_TOKEN` environment variable in your terminal to the access token. Use a room your account belongs to. Replace `<room-id>` with its GUID.
-
-```sh
-dotnet run --project tools/ReliableChatServer.DemoClient -- http://localhost:5241 <room-id> --simulate-lost-ack
-```
-
-- Send a line. The client discards its first ACK and retries with the same ID. Expect one chat message and `duplicate=True`.
-- Omit `--simulate-lost-ack` for normal use. Type `/quit` to exit.
-- Reconnecting restores each room from its last processed sequence. Closing the process clears those in-memory cursors.
-
-The [Phase 2-3 handoff](Docs/Phase-2-3.md) maps the seven GitHub issues to their implementation and tests.
-
-## Automated testing with GitHub Actions
-
-The [CI workflow](.github/workflows/ci.yml) runs on **every push to any branch or tag** and on pull requests when opened, reopened, or updated. It can also be started manually from the repository's **Actions** tab.
-
-- **Build:** installs the SDK from `global.json`, restores dependencies, and builds the full solution in Release mode.
-- **Configuration check:** verifies Docker availability and validates Compose using `.env.example`.
-- **Tests:** runs all unit and integration tests. Testcontainers provides a disposable PostgreSQL database; no GitHub secrets or local user-secrets are required.
-- **Reports:** saves TRX test results and Cobertura coverage files in a `test-results` artifact for 14 days, including reports produced before a test failure.
-- **Failure handling:** a build or test failure marks the workflow as failed. The job has a 20-minute timeout.
-
-Commit and push the workflow to activate push checks. To require passing tests before merging, configure a GitHub branch ruleset to require the **Build and test** status check after its first run.
-
-To run the same build and tests locally with Docker running:
-
-```sh
-dotnet restore ReliableChat.sln
-dotnet build ReliableChat.sln --configuration Release --no-restore
-dotnet test ReliableChat.sln --configuration Release --no-build --no-restore --logger trx --collect "XPlat Code Coverage" --results-directory TestResults
-```
-
-## MVP boundaries
-
-- **Included in the plan:** private rooms, authentication, persistent live messages, safe retries, ordering, recovery, and a console demo.
-- **Stretch goal:** multiple server instances sharing PostgreSQL and a Redis backplane.
-- **Outside the MVP:** frontend UI, attachments, typing indicators, read receipts, and message editing or deletion.
-
-### Console walkthrough
-
-With the server running on port 5241, run `dotnet run --project tools/ReliableChatServer.DemoClient -- demo`. The script creates fresh accounts, discards the first acknowledgment and verifies both conversations against history.
-
-For two terminals set `CHAT_PASSWORD` for each user, then run `dotnet run --project tools/ReliableChatServer.DemoClient -- interactive --user alice` and repeat for Bob. This signs in or registers a new account. Create a shared room and add Bob first. Use `/join ROOM_ID`, `/send hello`, `/disconnect`, `/reconnect`, `/history` and `/quit`.
-Enable Redis with `docker compose --profile scaleout up -d --wait` and set `ConnectionStrings__Redis=127.0.0.1:6379` on both servers. Omit the setting for a single instance.
-
-Start each server in a separate terminal with the same JWT settings, database and Redis. Run `dotnet run --project src/ReliableChatServer --urls http://localhost:5001` and repeat with port 5002. Then run `dotnet run --project tools/ReliableChatServer.DemoClient -- demo --server-alice http://localhost:5001 --server-bob http://localhost:5002`. Expect the same three messages and an identical ACK on the second server.
-
 ### Authorization review
 
 | Entry point | Access check |
@@ -311,7 +196,19 @@ Start each server in a separate terminal with the same JWT settings, database an
 | Register, login, health | Public. Credentials validated on register and login. |
 | Auth me, create room, my rooms | JWT user ID. Room list filtered by membership. |
 | Add or remove a member | Owner only, except non-owners can remove themselves. |
-| History, JoinRoom, Reconnect, SendMessage | JWT and room membership. Reconnect subscribes before reading. |
+| Member list, history, JoinRoom, Reconnect, SendMessage | JWT and room membership. Reconnect subscribes before reading. |
 | LeaveRoom | Only the caller's tracked subscription. |
 
 Messages are limited to 4,000 characters, passwords to 256. Lifecycle logs use identifiers and sequence numbers. WebSockets close when authentication expires.
+
+
+
+## Project references
+
+- [Planning document](Docs/Planning%20Document.pdf)
+- [Reliability and recovery details](Docs/Message-Reliability.md)
+- [Phase 1 setup](Docs/Phase-1.md) and [Phase 2–3 handoff](Docs/Phase-2-3.md)
+
+## Deployment boundary
+
+The verified setup runs locally. Before exposing it publicly, configure TLS, secure production secrets, database backups and explicit migrations. No cloud resources or deployment workflow are required for local use.
