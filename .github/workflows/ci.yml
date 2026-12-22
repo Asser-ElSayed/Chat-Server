@@ -65,7 +65,7 @@ jobs:
     name: Build and verify cloud image
     needs: build-and-test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ vars.RELAY_IP != '' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -73,7 +73,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Build ARM64 application and browser client
+      - name: Build application and browser client for the target architecture
         run: docker build --pull --tag "relay:$GITHUB_SHA" .
       - name: Verify production stack on a temporary database
         run: bash deploy/smoke.sh "relay:$GITHUB_SHA"

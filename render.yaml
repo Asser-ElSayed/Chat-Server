@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: relay-chat
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: develop
+    autoDeployTrigger: checksPass
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /live
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: MigrateOnStartup
+        value: "true"
+      - key: Jwt__SigningKey
+        generateValue: true
+      - key: NEON_DATABASE_URL
+        sync: false
