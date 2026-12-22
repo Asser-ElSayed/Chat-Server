@@ -2,7 +2,7 @@
 
 A planned real-time chat backend for private rooms, built around a simple idea: **messages should stay safe, stay in order, and remain recoverable after a disconnect.**
 
-> **Phases 1–5 implemented.** The console client recovers missed messages, displays them in order, and retries safely after a lost acknowledgment. The scripted Phase 6 demo is still planned.
+> **Phases 1â€“5 implemented.** The console client recovers missed messages, displays them in order, and retries safely after a lost acknowledgment. The scripted Phase 6 demo is still planned.
 
 
 ## Overview
@@ -294,3 +294,9 @@ dotnet test ReliableChat.sln --configuration Release --no-build --no-restore --l
 - **Included in the plan:** private rooms, authentication, persistent live messages, safe retries, ordering, recovery, and a console demo.
 - **Stretch goal:** multiple server instances sharing PostgreSQL and a Redis backplane.
 - **Outside the MVP:** frontend UI, attachments, typing indicators, read receipts, and message editing or deletion.
+
+### Console walkthrough
+
+With the server running on port 5241, run `dotnet run --project tools/ReliableChatServer.DemoClient -- demo`. The script creates fresh accounts, discards the first acknowledgment and verifies both conversations against history.
+
+For two terminals set `CHAT_PASSWORD` for each user, then run `dotnet run --project tools/ReliableChatServer.DemoClient -- interactive --user alice` and repeat for Bob. This signs in or registers a new account. Create a shared room and add Bob first. Use `/join ROOM_ID`, `/send hello`, `/disconnect`, `/reconnect`, `/history` and `/quit`.

@@ -30,12 +30,18 @@ public sealed class ReliableChatClient : IAsyncDisposable
         _connection = connection;
         connection.On<MessageDto>(SignalREvents.ReceiveMessage, message =>
         {
-            if (_rooms.TryGetValue(message.RoomId, out var room)) room.Receive(message);
+            if (_rooms.TryGetValue(message.RoomId, out var room))
+            {
+                room.Receive(message);
+                LiveReceived?.Invoke(message);
+            }
         });
         connection.Reconnected += _ => ResumeAsync(_lifetime.Token);
         _monitor = MonitorGapsAsync(timeout, _lifetime.Token);
     }
 
+    internal event Action<MessageDto>? LiveReceived;
+    internal Func<Task>? PageAppliedAsync { get; set; }
     public event Action<MessageDto>? MessageApplied;
     public event Action<Exception>? RecoveryFailed;
     public IReadOnlyList<MessageDto> Conversation => _active?.Messages ?? [];
@@ -106,6 +112,7 @@ public sealed class ReliableChatClient : IAsyncDisposable
                 page = await _connection.InvokeAsync<CatchUpPage>(SignalREvents.Reconnect, room.Id, cursor, ct);
                 if (page.HasMore) cursor = page.Messages[^1].SequenceNumber;
                 room.ApplyPage(page);
+                if (PageAppliedAsync is { } afterPage) await afterPage();
             } while (page.HasMore);
             room.Joined = true;
         }
