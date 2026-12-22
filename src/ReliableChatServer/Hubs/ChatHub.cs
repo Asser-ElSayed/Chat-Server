@@ -49,8 +49,10 @@ public sealed class ChatHub(RoomGroups routing, AppDbContext database, IRoomAcce
             throw new ValidationException(new Dictionary<string, string[]> { ["LastSequence"] = ["Must be non-negative."] });
         // Subscribe before querying: messages committed during catch-up arrive live, in history, or both.
         await SubscribeAsync(roomId);
-        return await sync.GetMissedMessagesAsync(roomId, Context.User!.GetUserId(), lastSequence,
+        var page = await sync.GetMissedMessagesAsync(roomId, Context.User!.GetUserId(), lastSequence,
             options.Value.PageSize, Context.ConnectionAborted);
+        logger.LogInformation("Catch-up served for {RoomId} after {Cursor} count {Count}", roomId, lastSequence, page.Messages.Count);
+        return page;
     }, logger);
 
     [HubMethodName(SignalREvents.LeaveRoom)]
@@ -85,7 +87,10 @@ public sealed class ChatHub(RoomGroups routing, AppDbContext database, IRoomAcce
                 ["Message"] = ["Room and client message IDs are required; content must be non-empty and within the configured limit."]
             });
         var userId = Context.User!.GetUserId();
+        logger.LogInformation("Message received for {RoomId} ID {ClientMessageId}", request.RoomId, request.ClientMessageId);
         var ack = await messages.SendAsync(userId, request, Context.ConnectionAborted);
+        logger.LogInformation("Message {Stage} ID {MessageId} sequence {Sequence}",
+            ack.Duplicate ? "duplicate detected" : "saved", ack.MessageId, ack.SequenceNumber);
         try
         {
             // Always reload and broadcast the stored row, including duplicate retries.
@@ -99,11 +104,12 @@ public sealed class ChatHub(RoomGroups routing, AppDbContext database, IRoomAcce
                 await Clients.Groups(ids.Select(id => routing.Name(request.RoomId, id)).ToArray()).ReceiveMessage(message);
             }
             else await Clients.Group(SignalREvents.GroupName(request.RoomId)).ReceiveMessage(message);
+            logger.LogInformation("Message broadcast ID {MessageId}", ack.MessageId);
         }
         catch (Exception exception)
         {
             // Persistence succeeded. A failed live push must not turn a durable save into a failed ACK.
-            logger.LogWarning(exception, "Live broadcast failed for saved message {MessageId}", ack.MessageId);
+            logger.LogWarning("Live broadcast failed for {MessageId} ({ErrorType})", ack.MessageId, exception.GetType().Name);
         }
         return ack;
     }, logger);

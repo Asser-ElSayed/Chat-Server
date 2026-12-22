@@ -18,7 +18,7 @@ using ReliableChatServer.Hubs;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Logging.ClearProviders();
-builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
+builder.Logging.AddJsonConsole(options => options.IncludeScopes = false);
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 
@@ -86,8 +86,9 @@ ValidIssuer = jwtOptions.Issuer,
 });
 builder.Services.AddAuthorization();
 
-builder.Services.AddControllers();
-var signalR = builder.Services.AddSignalR();
+builder.WebHost.ConfigureKestrel(server => server.Limits.MaxRequestBodySize = 64 * 1024);
+builder.Services.AddControllers().AddJsonOptions(o => o.AllowInputFormatterExceptionMessages = false);
+var signalR = builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 32 * 1024);
 var redis = builder.Configuration.GetConnectionString("Redis");
 if (!string.IsNullOrWhiteSpace(redis))
     signalR.AddStackExchangeRedis(redis);
@@ -149,7 +150,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapHub<ChatHub>(SignalREvents.HubPath);
+app.MapHub<ChatHub>(SignalREvents.HubPath, options => options.CloseOnAuthenticationExpiration = true);
 
 app.MapHealthChecks("/health");
 

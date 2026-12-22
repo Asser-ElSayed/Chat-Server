@@ -31,7 +31,7 @@ public sealed class ExceptionHandlingMiddleware(
             };
 
             if (status >= 500)
-                logger.LogError(exception, "Unhandled request failure. TraceId: {TraceId}", context.TraceIdentifier);
+                logger.LogError("Request failure ({ErrorType}) TraceId {TraceId}", exception.GetType().Name, context.TraceIdentifier);
             else
                 logger.LogWarning("Request rejected with {StatusCode} ({ErrorType}). TraceId: {TraceId}",
                     status, exception.GetType().Name, context.TraceIdentifier);
