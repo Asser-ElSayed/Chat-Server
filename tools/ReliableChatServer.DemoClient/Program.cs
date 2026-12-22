@@ -19,7 +19,7 @@ internal static class ChatConsole
         {
             var server = Option("--server", "http://localhost:5241");
             if (args.FirstOrDefault() == "demo")
-                await DemoAsync(server).WaitAsync(TimeSpan.FromSeconds(60));
+                await DemoAsync(Option("--server-alice", server), Option("--server-bob", server)).WaitAsync(TimeSpan.FromSeconds(60));
             else if (args.FirstOrDefault() == "interactive")
             {
                 var name = Option("--user", "");
@@ -57,11 +57,11 @@ internal static class ChatConsole
     private static ReliableChatClient Client(string url, string token) =>
         new(new Uri(url), () => Task.FromResult<string?>(token));
 
-    private static async Task DemoAsync(string server)
+    private static async Task DemoAsync(string server, string second)
     {
         var suffix = Guid.NewGuid().ToString("N");
         using var a = new HttpClient { BaseAddress = new Uri(server) };
-        using var b = new HttpClient { BaseAddress = new Uri(server) };
+        using var b = new HttpClient { BaseAddress = new Uri(second) };
         var alice = await AuthenticateAsync(a, "Alice_" + suffix, Guid.NewGuid().ToString());
         var bob = await AuthenticateAsync(b, "Bob_" + suffix, Guid.NewGuid().ToString());
         using var created = await a.PostAsJsonAsync("/api/rooms", new { name = "MVP" });
@@ -69,7 +69,7 @@ internal static class ChatConsole
         var path = $"/api/rooms/{room.Id}";
         (await a.PostAsJsonAsync(path + "/members", new { bob.User.Username })).EnsureSuccessStatusCode();
         await using var sender = Client(server, alice.AccessToken);
-        await using var receiver = Client(server, bob.AccessToken);
+        await using var receiver = Client(second, bob.AccessToken);
         await sender.ConnectAsync();
         await receiver.ConnectAsync();
         await sender.JoinAsync(room.Id);
@@ -77,7 +77,16 @@ internal static class ChatConsole
         await receiver.DisconnectAsync();
         Console.WriteLine("Both joined. Bob disconnected at sequence 0.");
         sender.Retry = new() { SimulateLostAck = true };
-        var first = await sender.SendAsync("M1");
+        var request = new SendMessageRequest(room.Id, Guid.NewGuid(), "M1");
+        var first = await sender.SendRequestAsync(request);
+        if (server != second)
+        {
+            await using var alternate = Client(second, alice.AccessToken);
+            await alternate.ConnectAsync();
+            var replay = await alternate.SendRequestAsync(request);
+            if (replay != first) throw new InvalidOperationException("Cross-server ACK mismatch.");
+            Console.WriteLine("Retry on second server returned the original ACK.");
+        }
         if (!first.Duplicate || first.SequenceNumber != 1) throw new InvalidOperationException("Retry mismatch.");
         Console.WriteLine("Alice M1: ACK lost -> retry -> ACK 1 duplicate=true");
         sender.Retry = new();

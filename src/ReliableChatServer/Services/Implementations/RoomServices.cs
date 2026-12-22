@@ -10,7 +10,7 @@ using ReliableChatServer.Hubs;
 
 namespace ReliableChatServer.Services.Implementations;
 
-public sealed class RoomService(AppDbContext db, IConnectionTracker tracker, IHubContext<ChatHub, IChatClient> hub) : IRoomService
+public sealed class RoomService(RoomGroups routing, AppDbContext db, IConnectionTracker tracker, IHubContext<ChatHub, IChatClient> hub) : IRoomService
 {
 public async Task<RoomResponse> CreateRoomAsync(
 Guid callerId,
@@ -175,7 +175,7 @@ public async Task RemoveMemberAsync(
     // Complete eviction even if the REST caller disconnects after the database save.
     foreach (var connectionId in tracker.GetConnections(memberId, roomId))
     {
-        await hub.Groups.RemoveFromGroupAsync(connectionId, SignalREvents.GroupName(roomId));
+        await hub.Groups.RemoveFromGroupAsync(connectionId, routing.Name(roomId, membership.Id));
         tracker.Untrack(memberId, roomId, connectionId);
     }
 }

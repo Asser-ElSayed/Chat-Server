@@ -87,7 +87,11 @@ ValidIssuer = jwtOptions.Issuer,
 builder.Services.AddAuthorization();
 
 builder.Services.AddControllers();
-builder.Services.AddSignalR();
+var signalR = builder.Services.AddSignalR();
+var redis = builder.Configuration.GetConnectionString("Redis");
+if (!string.IsNullOrWhiteSpace(redis))
+    signalR.AddStackExchangeRedis(redis);
+builder.Services.AddSingleton(new RoomGroups(!string.IsNullOrWhiteSpace(redis)));
 builder.Services.AddSingleton<IConnectionTracker, ConnectionTracker>();
 builder.Services.AddOptions<ChatOptions>().BindConfiguration(ChatOptions.SectionName)
     .Validate(options => options.MaxMessageLength > 0 && options.MaxMessageLength <= StorageLimits.MessageContent,
