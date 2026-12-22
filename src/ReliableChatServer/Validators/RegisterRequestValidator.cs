@@ -27,6 +27,7 @@ RuleFor(x => x.Username)
     RuleFor(x => x.Password)
         .NotEmpty()
         .WithMessage("Password is required.")
+        .MaximumLength(256)
         .MinimumLength(8)
         .WithMessage("Password must be at least 8 characters long.");
 }

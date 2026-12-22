@@ -303,3 +303,15 @@ For two terminals set `CHAT_PASSWORD` for each user, then run `dotnet run --proj
 Enable Redis with `docker compose --profile scaleout up -d --wait` and set `ConnectionStrings__Redis=127.0.0.1:6379` on both servers. Omit the setting for a single instance.
 
 Start each server in a separate terminal with the same JWT settings, database and Redis. Run `dotnet run --project src/ReliableChatServer --urls http://localhost:5001` and repeat with port 5002. Then run `dotnet run --project tools/ReliableChatServer.DemoClient -- demo --server-alice http://localhost:5001 --server-bob http://localhost:5002`. Expect the same three messages and an identical ACK on the second server.
+
+### Authorization review
+
+| Entry point | Access check |
+| --- | --- |
+| Register, login, health | Public. Credentials validated on register and login. |
+| Auth me, create room, my rooms | JWT user ID. Room list filtered by membership. |
+| Add or remove a member | Owner only, except non-owners can remove themselves. |
+| History, JoinRoom, Reconnect, SendMessage | JWT and room membership. Reconnect subscribes before reading. |
+| LeaveRoom | Only the caller's tracked subscription. |
+
+Messages are limited to 4,000 characters, passwords to 256. Lifecycle logs use identifiers and sequence numbers. WebSockets close when authentication expires.

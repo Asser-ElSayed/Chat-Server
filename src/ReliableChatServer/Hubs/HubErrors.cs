@@ -16,7 +16,7 @@ internal static class HubErrors
         catch (FluentValidation.ValidationException) { throw new HubException(HubErrorCodes.ValidationFailed); }
         catch (Exception exception)
         {
-            logger.LogError(exception, "Hub operation failed");
+            logger.LogError("Hub operation failed ({ErrorType})", exception.GetType().Name);
             throw new HubException(HubErrorCodes.InternalError);
         }
     }
