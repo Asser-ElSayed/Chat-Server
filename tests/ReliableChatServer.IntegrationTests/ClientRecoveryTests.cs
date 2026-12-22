@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -22,6 +23,18 @@ public sealed class ClientRecoveryTests(PostgresFixture fixture)
     [InlineData(false)]
     [InlineData(true)]
     public async Task Bob_recovers_missed_messages_once_including_live_overlap(bool race)
+    {
+        await RunScenarioAsync(race, false);
+    }
+
+    [Fact]
+    public async Task Mvp_lost_ack_and_concurrent_catch_up_match_history_and_storage_twenty_times()
+    {
+        for (var run = 0; run < 20; run++)
+            await RunScenarioAsync(true, true);
+    }
+
+    private async Task RunScenarioAsync(bool race, bool simulateLoss)
     {
         using var alice = await TestUser.RegisterAsync(fixture);
         using var bob = await TestUser.RegisterAsync(fixture);
@@ -53,7 +66,11 @@ public sealed class ClientRecoveryTests(PostgresFixture fixture)
         await receiver.ConnectAsync();
         await receiver.JoinAsync(room.Id);
         await receiver.DisconnectAsync();
-        await sender.SendAsync("M1");
+        sender.Retry = new() { SimulateLostAck = simulateLoss, InitialBackoff = TimeSpan.Zero };
+        var first = await sender.SendAsync("M1");
+        Assert.Equal(simulateLoss, first.Duplicate);
+        Assert.Equal(1, first.SequenceNumber);
+        sender.Retry = new();
         await sender.SendAsync("M2");
         Assert.Empty(receiver.Conversation);
         var reconnect = receiver.ReconnectAsync();
@@ -74,6 +91,18 @@ public sealed class ClientRecoveryTests(PostgresFixture fixture)
         Assert.Equal(expected, gate.Paged.ToArray());
         Assert.Equal(expected, receiver.Conversation.Select(m => m.Content));
         Assert.Equal(expected, events.ToArray());
+        if (simulateLoss)
+        {
+            var history = await alice.Client.GetFromJsonAsync<MessageDto[]>($"/api/rooms/{room.Id}/messages");
+            Assert.Equal(history, sender.Conversation);
+            Assert.Equal(history, receiver.Conversation);
+            await using var db = fixture.CreateDbContext();
+            var stored = await db.Messages.Where(m => m.RoomId == room.Id).OrderBy(m => m.SequenceNumber).ToArrayAsync();
+            Assert.Equal(new long[] { 1, 2, 3 }, stored.Select(m => m.SequenceNumber));
+            Assert.Equal(stored.Select(m => m.Id), receiver.Conversation.Select(m => m.MessageId));
+            Assert.Equal(first.MessageId, stored[0].Id);
+            return;
+        }
         await receiver.DisconnectAsync();
         await sender.SendAsync("next");
         await receiver.ReconnectAsync().WaitAsync(Deadline);

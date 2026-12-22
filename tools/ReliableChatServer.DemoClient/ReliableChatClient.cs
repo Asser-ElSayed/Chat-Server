@@ -116,7 +116,7 @@ public sealed class ReliableChatClient : IAsyncDisposable
         }
     }
 
-    public RetryPolicy Retry { get; init; } = new();
+    public RetryPolicy Retry { get; set; } = new();
 
     public Task<SendAck> SendAsync(string content, CancellationToken ct = default)
     {
