@@ -301,3 +301,5 @@ With the server running on port 5241, run `dotnet run --project tools/ReliableCh
 
 For two terminals set `CHAT_PASSWORD` for each user, then run `dotnet run --project tools/ReliableChatServer.DemoClient -- interactive --user alice` and repeat for Bob. This signs in or registers a new account. Create a shared room and add Bob first. Use `/join ROOM_ID`, `/send hello`, `/disconnect`, `/reconnect`, `/history` and `/quit`.
 Enable Redis with `docker compose --profile scaleout up -d --wait` and set `ConnectionStrings__Redis=127.0.0.1:6379` on both servers. Omit the setting for a single instance.
+
+Start each server in a separate terminal with the same JWT settings, database and Redis. Run `dotnet run --project src/ReliableChatServer --urls http://localhost:5001` and repeat with port 5002. Then run `dotnet run --project tools/ReliableChatServer.DemoClient -- demo --server-alice http://localhost:5001 --server-bob http://localhost:5002`. Expect the same three messages and an identical ACK on the second server.

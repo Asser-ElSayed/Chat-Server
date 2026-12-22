@@ -128,7 +128,11 @@ public sealed class ReliableChatClient : IAsyncDisposable
     public Task<SendAck> SendAsync(string content, CancellationToken ct = default)
     {
         var room = _active ?? throw new InvalidOperationException("Join a room before sending.");
-        var request = new SendMessageRequest(room.Id, Guid.NewGuid(), content);
+        return SendRequestAsync(new SendMessageRequest(room.Id, Guid.NewGuid(), content), ct);
+    }
+
+    internal Task<SendAck> SendRequestAsync(SendMessageRequest request, CancellationToken ct = default)
+    {
         return Retry.ExecuteAsync(request, async (message, token) =>
         {
             if (_connection.State != HubConnectionState.Connected)
