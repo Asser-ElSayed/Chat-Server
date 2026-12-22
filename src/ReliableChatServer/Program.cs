@@ -20,7 +20,10 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(options => options.IncludeScopes = false);
 
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+var neonUrl = builder.Configuration["NEON_DATABASE_URL"];
+var connectionString = string.IsNullOrWhiteSpace(neonUrl)
+    ? builder.Configuration.GetConnectionString("DefaultConnection")
+    : NeonConnection.Parse(neonUrl);
 
 if (string.IsNullOrWhiteSpace(connectionString))
 throw new InvalidOperationException(
@@ -110,7 +113,7 @@ builder.Services.AddHealthChecks()
 var app = builder.Build();
 
 var migrateOnly = args is ["--migrate"];
-if (app.Environment.IsDevelopment() || migrateOnly)
+if (app.Environment.IsDevelopment() || migrateOnly || app.Configuration.GetValue<bool>("MigrateOnStartup"))
 {
     await using var scope = app.Services.CreateAsyncScope();
     var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -146,7 +149,7 @@ finally
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 app.UseStatusCodePages();
-var publicHost = app.Configuration["PublicHost"];
+var publicHost = app.Configuration["PublicHost"] ?? app.Configuration["RENDER_EXTERNAL_HOSTNAME"];
 if (!string.IsNullOrEmpty(publicHost) && Uri.CheckHostName(publicHost) != UriHostNameType.Dns)
     throw new InvalidOperationException("PublicHost must be a DNS hostname.");
 var sockets = app.Environment.IsDevelopment()
@@ -170,6 +173,8 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHub<ChatHub>(SignalREvents.HubPath, options => options.CloseOnAuthenticationExpiration = true);
 
+// Frequent platform probes must not keep a serverless database awake.
+app.MapGet("/live", () => Results.Text("OK"));
 app.MapHealthChecks("/health");
 
 await app.RunAsync();

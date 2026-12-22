@@ -108,7 +108,7 @@ In each terminal set `CHAT_PASSWORD` to that user's password. Run `dotnet run --
 
 ## Acceptance checklist
 
-The Release suite passed 102 tests (20 unit and 82 integration). The browser and two-instance checks below run separately.
+The Release suite passed 106 tests (24 unit and 82 integration). The browser and two-instance checks below run separately.
 
 - [x] **01 · Access and live delivery** — `RoomSubscriptionTests`, `MessageHistoryTests` and `BrowserApiTests` verify room access and subscription behavior.
 - [x] **02 · Durable sends and retries** — `MessageFaultTests`, `ConcurrentRetryTests` and `ClientRetryTests` cover rollback, duplicate sends and lost ACKs.
@@ -211,4 +211,6 @@ Messages are limited to 4,000 characters, passwords to 256. Lifecycle logs use i
 
 ## Cloud deployment
 
-[Deploy Relay to Oracle Cloud](Docs/Cloud.md) using Terraform, Docker Compose and GitHub Actions. Pushes build and test the ARM64 container after CI passes. Publishing is restricted to `develop` and stays disabled until the VM address and SSH secrets are configured. The deployment guide covers the free hostname, HTTPS, database backups and rollback.
+**[Deploy with Render Free and Neon](Docs/Render.md)** using the [Render Blueprint](render.yaml) on `develop`. Render hosts the website and API over HTTPS, with PostgreSQL on Neon. After setup, Render follows successful GitHub checks. The free service sleeps when idle and wakes on demand.
+
+The [Oracle VM configuration](Docs/Cloud.md) remains optional. Leave `RELAY_IP` unset when using Render.
